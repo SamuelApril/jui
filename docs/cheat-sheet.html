@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JUI cheat sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work reference, quiet and exact, like Juicer itself
+   IDEA a task-to-call lookup: "I want to..." on the left, the one JUI call on the right
+   PICTURE the searchable lookup table, under a small diagram of the redraw loop
+   COLOUR Juicer editor dark (#111214 / #1b1d20), one blue accent #3b7be0, red/green for wrong/right
+   TYPE Hanken Grotesk + JetBrains Mono for calls
+   LAYOUT title + search across the top, loop strip, then the lookup; stacks to one column under 700px */
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#111214);--panel:light-dark(#ffffff,#1b1d20);--line:light-dark(#dcdcd8,#2a2d31);--ink:light-dark(#16181a,#e4e6e8);--mute:light-dark(#5b6066,#9aa0a6);--acc:light-dark(#1f5fc8,#5b9bff);--code:light-dark(#eef1f6,#15171a);--bad:light-dark(#b3261e,#ff7b72);--good:light-dark(#1d7a3a,#56d364)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,48px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+h2{font-size:24px;line-height:1.15;margin:0 0 14px;letter-spacing:-.01em}
+p{margin:0 0 12px;max-width:68ch}
+.lead{color:var(--mute);font-size:17px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:14px}
+code{overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0;line-height:1.5}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:24px;align-items:end}
+#q{width:100%;font:16px/1 inherit;font-family:inherit;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-height:44px}
+#q:focus,.chip:focus-visible,.copy:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.loop{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:22px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+.step{padding:14px 16px;border-right:1px solid var(--line);position:relative}
+.step:last-child{border-right:0}
+.step b{display:block;font-size:15px;margin-bottom:2px}
+.step span{color:var(--mute);font-size:14px}
+.step i{font-style:normal;color:var(--acc);font-weight:700;margin-right:6px}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.rule{border-left:3px solid var(--acc);padding:2px 0 2px 12px;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.chip{font:inherit;font-size:14px;padding:8px 12px;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mute);font-weight:500;background:color-mix(in srgb,var(--panel) 80%,var(--bg))}
+tr.grp td{background:color-mix(in srgb,var(--acc) 10%,var(--panel));font-weight:700;font-size:15px;padding:8px 14px}
+table{table-layout:fixed}
+col.c-want{width:22%}col.c-call{width:24%}col.c-ex{width:36%}col.c-note{width:18%}
+td.want{font-weight:500}
+td.call code{color:var(--acc);font-weight:500;overflow-wrap:normal;word-break:normal}
+td.note{color:var(--mute);font-size:14px}
+td pre{font-size:13px;padding:8px 10px}
+.empty{padding:24px;color:var(--mute);display:none}
+.pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pair{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.pair h3{font-size:16px;margin:0 0 8px}
+.tag{font-size:13px;font-weight:700;margin:8px 0 4px}
+.tag.bad{color:var(--bad)}.tag.good{color:var(--good)}
+.ex{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:start}
+.copy{font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;margin-bottom:8px}
+.src{color:var(--mute);font-size:13px;margin-top:20px}
+@media(max-width:820px){.top,.ex,.pairs{grid-template-columns:minmax(0,1fr)}.loop,.rules{grid-template-columns:repeat(2,minmax(0,1fr))}.step:nth-child(2){border-right:0}.step:nth-child(-n+2){border-bottom:1px solid var(--line)}}
+@media(max-width:600px){.loop,.rules{grid-template-columns:minmax(0,1fr)}.step{border-right:0;border-bottom:1px solid var(--line)}
+table,tbody,tr,td{display:block}thead{display:none}tr{padding:10px 0;border-bottom:1px solid var(--line)}td{border:0;padding:4px 14px;width:auto!important}tr.grp{padding:0}}
+@media(prefers-reduced-motion:no-preference){.chip{transition:background .12s}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>JUI: what to call for what you want</h1>
+      <p class="lead">Every call here is in <code>jui.h</code> today. Look up the thing you want to do and copy the line next to it.</p>
+    </div>
+    <label for="q" style="display:block"><span style="font-size:14px;color:var(--mute)">Search, e.g. "button", "side by side", "type text"</span>
+      <input id="q" type="search" autocomplete="off" placeholder="I want to…"></label>
+  </div>
+
+  <div class="loop" aria-label="How a JUI screen runs">
+    <div class="step"><b><i>1</i>screen() runs</b><span>Your function lists what's on screen, top to bottom.</span></div>
+    <div class="step"><b><i>2</i>User acts</b><span>Clicks a button, ticks a box, types.</span></div>
+    <div class="step"><b><i>3</i>Your function runs</b><span>It changes a variable. Nothing else.</span></div>
+    <div class="step"><b><i>4</i>JUI calls screen() again</b><span>Automatically. The new value shows up.</span></div>
+  </div>
+  <div class="rules">
+    <div class="rule">Pass a function's <b>name</b>, never a call: <code>jui_button("Go", go)</code>, not <code>go()</code>.</div>
+    <div class="rule">A value shown on screen must live <b>outside</b> screen(): a global or <code>static</code>.</div>
+    <div class="rule">Settings like <code>jui_fill()</code> apply to the item <b>just before</b> them.</div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="chips" id="chips" role="group" aria-label="Filter by topic"></div>
+  <table>
+    <colgroup><col class="c-want"><col class="c-call"><col class="c-ex"><col class="c-note"></colgroup>
+    <thead><tr><th>I want to…</th><th>Use</th><th>Example</th><th>Remember</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty">Nothing matches. Try a shorter word, like "text" or "list".</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>The mistakes the compiler complained about</h2>
+  <div class="pairs" id="pairs"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap ex">
+  <div>
+    <h2>A whole working screen</h2>
+    <button class="copy" id="copy" type="button">Copy code</button>
+    <pre id="full"></pre>
+  </div>
+  <div>
+    <h2>Lambdas instead of named functions</h2>
+    <p>A lambda with empty <code>[]</code> works anywhere JUI wants a function, so you don't have to name every button handler.</p>
+    <pre>jui_row([] {
+    jui_text("Admin");
+    jui_text("Monitoring");
+});
+
+jui_button("Reset", [] { count = 0; });</pre>
+    <p style="margin-top:12px">It can't capture local variables (<code>[&amp;]</code> won't compile here). Use a global or <code>static</code> for anything it changes.</p>
+    <p class="src">Checked against <code>src/frameworks/Juicer Native UI/include/jui.h</code> on 6 Dec 2026. The redraw after a click is in <code>platform/windows/host/Window.cpp</code>. Lists, tables, trees, canvases and native hosting need model structs and aren't covered here.</p>
+  </div>
+</div></section>
+
+<script>
+{
+const D=[
+["Window","Open the app window","jui_run(title, screen)","int main() { return jui_run(\"My app\", screen); }","screen is a function name, no ()."],
+["Window","Set the starting window size","jui_window_size(w, h)","jui_window_size(900, 600);","Call it inside screen()."],
+["Window","Change the space around the edges","jui_window_padding(px)","jui_window_padding(24);",""],
+["Window","Close the window from a button","jui_close()","jui_button(\"Quit\", [] { jui_close(); });","Only inside a click or change function."],
+["Text","Show a heading","jui_title(text)","jui_title(\"Dashboard\");",""],
+["Text","Show plain text","jui_text(text)","jui_text(\"Signed in\");","From a std::string: jui_text(s.c_str())."],
+["Text","Show code or a monospace line","jui_code(text)","jui_code(\"int x = 1;\");","One line, doesn't wrap."],
+["Text","Show a big number or result","jui_value(text)","jui_value(\"42\");","Large, right-aligned panel."],
+["Text","Show a number from a variable","snprintf + jui_text","char t[32]; snprintf(t, sizeof t, \"%d\", count);\njui_text(t);","JUI copies the text, so a local buffer is fine."],
+["Buttons","Show a button that does something","jui_button(label, fn)","jui_button(\"Sign up\", signUp);","fn takes no arguments and returns void."],
+["Buttons","Show a disabled button","jui_button(label, NULL)","jui_button(\"Sign up\", nullptr);","Or jui_enabled(false) after it."],
+["Buttons","Know which of many buttons was clicked","jui_tag + jui_event_tag()","jui_button(\"Delete\", del); jui_tag(i);\n// in del(): uintptr_t i = jui_event_tag();","Share one function between many buttons."],
+["Buttons","Highlight the current choice","jui_selected(bool)","jui_button(\"Home\", goHome); jui_selected(page == 0);","For tab-like button rows."],
+["Buttons","Button with an icon","jui_icon(svg, bytes, flags)","jui_button(\"Save\", save);\njui_icon(svg, strlen(svg), JUI_ICON_ONLY);\njui_tooltip(\"Save\");","SVG markup string. Pair icon-only with a tooltip."],
+["Buttons","Button plus a dropdown arrow","jui_split_button(...)","jui_split_button(\"Run\", run, \"Run options\", showMenu);",""],
+["Buttons","Show a hover hint","jui_tooltip(text)","jui_button(\"?\", help); jui_tooltip(\"Open help\");","Applies to the item before it."],
+["Input","Let the user type one line","jui_input(hint, buf, size)","static char name[64];\njui_input(\"Your name\", name, sizeof name);","Needs a char array, not std::string."],
+["Input","Type a password","jui_input_secret(hint, buf, size)","static char pw[64];\njui_input_secret(\"Password\", pw, sizeof pw);","Masked, can't be copied."],
+["Input","Type several lines","jui_text_area(label, buf, size)","static char notes[4096];\njui_text_area(\"Notes\", notes, sizeof notes);","Max 64 KiB."],
+["Input","A tick box","jui_checkbox(label, &flag)","static bool dark;\njui_checkbox(\"Dark mode\", &dark);","JUI flips the bool for you."],
+["Input","Pick one from a dropdown","jui_choice(label, opts, n, &i)","static const char *const sizes[] = {\"S\", \"M\", \"L\"};\nstatic uint32_t size = 0;\njui_choice(\"Size\", sizes, 3, &size);","1 to 256 options."],
+["Input","Dropdown you can type to filter","jui_searchable_choice(...)","jui_searchable_choice(\"Country\", names, n, &pick);","Same arguments as jui_choice."],
+["Input","Do something when a value changes","jui_on_change(fn)","jui_checkbox(\"Dark\", &dark); jui_on_change(applyTheme);","Right after a checkbox, input, choice or tabs. Anywhere else the screen is rejected."],
+["Input","Do something when Enter is pressed","jui_on_submit(fn)","jui_input(\"Search\", q, sizeof q); jui_on_submit(search);","Right after a jui_input only, or the screen is rejected."],
+["Input","Grey out a control","jui_enabled(false)","jui_input(\"Email\", mail, sizeof mail); jui_enabled(signedIn);","Keeps its value."],
+["Layout","Put things side by side","jui_row(fn)","jui_row([] { jui_text(\"A\"); jui_text(\"B\"); });","Takes a function, not items."],
+["Layout","Stack things top to bottom","jui_column(fn)","jui_column(sidebar);","screen() already stacks; use this inside a row."],
+["Layout","Group under a heading","jui_section(title, fn)","jui_section(\"Account\", accountFields);",""],
+["Layout","Make a scrolling area","jui_scroll(fn)","jui_scroll(longList);",""],
+["Layout","Lay items out in a grid","jui_grid(columns, fn)","jui_grid(3, cards);","Wraps to new rows. jui_span(2) widens one item."],
+["Layout","Group styled with a JSS class","jui_container(classes) … jui_end()","jui_container(\"card\");\n  jui_text(\"Admin\");\njui_end();","Takes a class string, NOT a function. Always close with jui_end()."],
+["Layout","Make an item take the spare space","jui_fill()","jui_input(\"Search\", q, sizeof q); jui_fill();",""],
+["Layout","Set an item's width","jui_width(px)","jui_button(\"OK\", ok); jui_width(120);",""],
+["Layout","Space between items in a row","jui_gap(px)","jui_row(toolbar); jui_gap(8);","After the row, grid or section."],
+["Layout","Push a row's items to the right","jui_align_right()","jui_row(buttons); jui_align_right();",""],
+["Layout","Tabs","jui_tabs(label, items, n, &sel, NULL)","static const JuiTabItem tabs[] = {{\"Home\", 0}, {\"Logs\", 0}};\nstatic uint32_t tab = 0;\njui_tabs(\"Pages\", tabs, 2, &tab, nullptr);\nif (tab == 0) home(); else logs();",""],
+["Style","Colour one item's background","jui_background(\"#hex\")","jui_button(\"Delete\", del); jui_background(\"#a1260d\");","NULL restores the default."],
+["Style","Colour one item's text","jui_text_color(\"#hex\")","jui_text(\"Error\"); jui_text_color(\"#ff7b72\");",""],
+["Style","Colour the whole window","jui_theme(&theme)","static const JuiTheme t = {\"#111214\", \"#22252a\"};\njui_theme(&t);","Fields left NULL keep defaults."],
+["Style","Style with a stylesheet file","jui_stylesheet(path) + jui_class","jui_stylesheet(\"app.jss\");\njui_button(\"Go\", go); jui_class(\"primary\");","Reloads when the file changes."],
+["Data","Keep a value between redraws","global or static variable","static int count = 0;\njui_button(\"+1\", [] { count++; });","Locals in screen() reset every redraw."],
+["Data","Keep app data in one struct","jui_run_with_state + jui_state()","struct App { int count; } app{};\njui_run_with_state(\"App\", screen, &app);\n// anywhere: auto *a = (App *)jui_state();","For bigger apps instead of globals."],
+["Data","Ask the user for a file","jui_file_dialog(&desc, buf, size)","JuiFileDialogDesc d{sizeof d, JUI_ABI_VERSION, JUI_FILE_OPEN};\nchar path[1024] = \"\";\njui_file_dialog(&d, path, sizeof path);\nif (path[0]) open(path);","Cancel leaves path empty. Also JUI_FILE_SAVE, JUI_FILE_FOLDER."]
+];
+const P=[
+["Putting items inside jui_row","jui_row(\n    std::string admin = \"Admin\";\n)","jui_row([] { jui_text(\"Admin\"); });","jui_row needs a function. A string variable isn't on screen; jui_text is."],
+["Passing a function to jui_container","jui_container(dashboard);","jui_row(dashboard);\n// or: jui_container(\"card\"); … jui_end();","jui_container takes a JSS class name. For a function use jui_row, jui_column or jui_section."],
+["Setting a local variable in a click","static void signUp(void) {\n    std::string message = \"Signed up\";\n}","static const char *message = \"\";\nstatic void signUp(void) { message = \"Signed up\"; }\n// in screen(): jui_text(message);","The local is gone when signUp returns. Keep it outside, then show it in screen()."],
+["Calling the function instead of passing it","jui_button(\"Go\", go());","jui_button(\"Go\", go);","With () you pass go's result (nothing). Without, JUI calls it on click."]
+];
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const cats=["All",...new Set(D.map(d=>d[0]))];
+let cat="All";
+const chips=document.getElementById("chips"),rows=document.getElementById("rows"),q=document.getElementById("q"),empty=document.getElementById("empty");
+chips.innerHTML=cats.map(c=>`<button type="button" class="chip" aria-pressed="${c===cat}" data-c="${c}">${c}</button>`).join("");
+function render(){
+  const t=q.value.trim().toLowerCase();
+  let out="",n=0,last="";
+  for(const [g,w,c,e,r] of D){
+    if(cat!=="All"&&g!==cat)continue;
+    const hay=(g+" "+w+" "+c+" "+e+" "+r).toLowerCase();
+    if(t&&!t.split(/\s+/).every(x=>hay.includes(x)))continue;
+    if(g!==last){out+=`<tr class="grp"><td colspan="4">${g}</td></tr>`;last=g}
+    out+=`<tr><td class="want">${esc(w)}</td><td class="call"><code>${esc(c)}</code></td><td><pre>${esc(e)}</pre></td><td class="note">${esc(r)}</td></tr>`;n++;
+  }
+  rows.innerHTML=out;empty.style.display=n?"none":"block";
+}
+chips.addEventListener("click",ev=>{const b=ev.target.closest(".chip");if(!b)return;cat=b.dataset.c;for(const x of chips.children)x.setAttribute("aria-pressed",x.dataset.c===cat);render()});
+q.addEventListener("input",render);
+document.getElementById("pairs").innerHTML=P.map(([h,bad,good,why])=>`<div class="pair"><h3>${esc(h)}</h3><div class="tag bad">Doesn't compile / doesn't work</div><pre>${esc(bad)}</pre><div class="tag good">Do this</div><pre>${esc(good)}</pre><p style="margin:10px 0 0;font-size:15px;color:var(--mute)">${esc(why)}</p></div>`).join("");
+const full=`#include "jui.h"
+#include <cstdio>
+
+static char name[64];               // what the user types
+static const char *message = "";    // shown under the button
+static int clicks = 0;
+
+static void signUp(void) {
+    clicks++;
+    message = name[0] ? "You are signed up" : "Type a name first";
+}
+
+static void screen(void) {
+    jui_window_size(480, 320);
+    jui_title("juwie");
+
+    jui_row([] {                    // side by side
+        jui_text("Admin");
+        jui_text("Monitoring");
+    });
+
+    jui_input("Your name", name, sizeof name);
+    jui_on_submit(signUp);          // Enter also signs up
+
+    jui_button("Sign up", signUp);
+    jui_text(message);
+
+    char t[32];
+    snprintf(t, sizeof t, "%d clicks", clicks);
+    jui_text(t);
+}
+
+int main() {
+    return jui_run("juwie", screen);
+}`;
+document.getElementById("full").textContent=full;
+document.getElementById("copy").addEventListener("click",async ev=>{try{await navigator.clipboard.writeText(full);ev.target.textContent="Copied"}catch(e){ev.target.textContent="Select and copy"}setTimeout(()=>ev.target.textContent="Copy code",1600)});
+render();
+}
+</script>
+</body>
+</html>
