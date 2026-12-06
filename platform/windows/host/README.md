@@ -1,0 +1,71 @@
+# Window host
+
+`Window` owns root and embedded HWNDs, the message procedure, DPI and resize.
+Forms use the [shared frame scheduler](../frames/README.md) for JGE readiness.
+The host keeps a single thread-owned graphics service alive
+while any participating window is open. `Input.cpp` routes the
+[shared native input events](../input/README.md) through the laid-out view.
+`Modal.cpp` balances enable/disable counts
+along same-thread owner chains. `Accessibility.cpp` answers MSAA requests for the
+retained control tree. Virtual tables provide header, row and cell IDs
+through the window's existing MSAA provider.
+
+`CanvasAccessibility.cpp` exposes custom-rendered controls from a borrowed
+item model. It attaches to a client HWND through `jui_win32_accessibility_bind`,
+answers MSAA queries, and posts requested notifications. The custom view
+provides names, geometry, state, values, and actions on the window thread.
+Tree rows can report the outline item role and expanded or collapsed state.
+
+`Backdrop.cpp` applies a stylesheet's `window { backdrop: ... }` material
+(Mica, Acrylic, tabbed) through DWM and reads the system animation setting
+that JSS transitions honor. A window that opens with a material uses a
+transparent JGE surface and no redirection bitmap.
+The same host module fills a borrowed HWND's client area on request using
+`jui_win32_fill_background`. The borrowed DC keeps its previous brush color.
+
+`Pages.cpp` switches and sizes same-thread direct child HWNDs under a shared
+region. It uses one position batch to hide the previous page and show the
+incoming one. The caller owns the windows, active page state and focus policy.
+The placement helpers skip unchanged rectangles and allocate no scene or
+surface. Retained native siblings round shared edges identically at fractional
+DPI and move together in one batch before callback slots place nested regions.
+Forms and custom shells share the physical window placement record.
+
+Mount, open, focus, refresh, modality and close declarations are in
+[`jui.h`](../../../include/jui.h). The owner thread controls handle lifetime.
+
+An embedded form can mount directly into a caller-supplied physical region.
+Preview toolbars use this to allocate a short surface from their first
+frame. Tagged form commands run after input dispatch, and a modal owner can
+wait for a JUI prompt through the native message loop. Placement helpers
+also convert between logical client points and physical screen pixels.
+The native modal wait returns cancellation when it encounters and reposts
+the thread's shutdown message.
+
+Tabbed controls expose MSAA tab list, page tab and action roles. Page placement remains a separate HWND operation.
+The host exposes JUI trees as outlines with virtual MSAA rows. The same
+pointer and focus dispatch serves lists, tables and outlines.
+MSAA reads and replaces extended UTF-8 input values. The setter verifies
+the converted byte length before writing to the caller's buffer.
+
+Page placement includes jui_win32_lower, which moves a child behind its siblings without activating it, jui_win32_move_page for signed positions past the parent's edges, and jui_win32_raise_page, which stacks a child above its siblings.
+
+Retained windows offer a typed traversal callback at the focus boundary. Native window placement keeps restored outer bounds in screen coordinates.
+
+The owner-chain focus query lets a calling editor distinguish a temporary popup from leaving the editor window.
+
+The host uses the shared JUI reduced-motion query to apply Windows animation preferences to JSS transitions.
+
+The resize notification follows client layout. Screens can post a command to redeclare content when a layout breakpoint changes.
+
+`Frame.cpp` holds presenter frames (`jui_win32_frame_*`), `jui_win32_reparent` and `jui_win32_window_icon`.
+
+Owned popups fit their borderless client bounds to the monitor work area.
+The popup screen draws its own panel border.
+
+The form host tracks keyboard and pointer focus for the focus indicator and JSS.
+
+The form host can report the focused text input client rectangle without changing focus or capture.
+
+Overflowing table cell tooltips are anchored to the visible cell and
+dismissed when scrolling or rebuilding the model.
