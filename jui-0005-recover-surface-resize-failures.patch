@@ -1,0 +1,139 @@
+diff --git a/platform/windows/host/Window.cpp b/platform/windows/host/Window.cpp
+index 22f15e7..e62b312 100644
+--- a/platform/windows/host/Window.cpp
++++ b/platform/windows/host/Window.cpp
+@@ -521,6 +521,47 @@ void JuiWindow::redraw() noexcept {
+     }
+ }
+ 
++// A resize can drop the render target before DXGI reports an error. Keep
++// validity separate from dimensions, and never draw into that target until
++// JGE has successfully reconciled it again (even at the previous size).
++bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
++    frameSchedule.cancel(handle);
++    prepared = false;
++    dirty = true;
++    targetValid = false;
++    const auto result = jge_surface_resize(surface, w, h);
++    if (result == JGE_OK) {
++        targetWidth = w;
++        targetHeight = h;
++        targetValid = true;
++        targetRetryIssued = false;
++        return true;
++    }
++    if (result == JGE_OCCLUDED || result == JGE_LIMIT)
++        return false; // Wait for visibility or a supported client size.
++    if (result == JGE_NOT_READY || result == JGE_PLATFORM_ERROR) {
++        // The target may be absent, so do not wait on a swap-chain permit.
++        // Backpressure uses the existing retry path; an unspecified platform
++        // failure gets one automatic retry per size, then waits for new damage.
++        if (w && h && IsWindowVisible(handle) && !IsIconic(GetAncestor(handle, GA_ROOT))) {
++            JgeStatus queued = JGE_OK;
++            if (result == JGE_NOT_READY) {
++                queued = frameSchedule.retry(handle, nullptr);
++            } else if (!targetRetryIssued) {
++                targetRetryIssued = true;
++                OutputDebugStringW(L"JUI: surface resize failed; scheduling one retry.\n");
++                queued = frameSchedule.request(handle, 50);
++            }
++            if (queued != JGE_OK) status = windowStatus(queued);
++        }
++        return false;
++    }
++    // Device loss and other terminal failures require a different recovery
++    // boundary; do not silently retry against an unusable device.
++    status = windowStatus(result);
++    return false;
++}
++
+ void JuiWindow::resize() noexcept {
+     if (!surface || status != JUI_OK)
+         return;
+@@ -532,20 +573,14 @@ void JuiWindow::resize() noexcept {
+         return;
+     if (w != width || h != height) {
+         prepared = false;
+-        if (!w || !h)
+-            frameSchedule.cancel(handle);
+-        // Allocate or restore a suspended target synchronously. During live
+-        // nonzero resizes, commit only the latest dimensions at paint time.
+-        if (!targetWidth || !targetHeight || !w || !h) {
+-            if (const auto result = jge_surface_resize(surface, w, h); result != JGE_OK) {
+-                status = windowStatus(result);
+-                return;
+-            }
+-            targetWidth = w;
+-            targetHeight = h;
+-        }
++        targetRetryIssued = false;
+         width = w;
+         height = h;
++        // Allocate or restore a suspended target synchronously. During live
++        // nonzero resizes, commit only the latest dimensions at paint time.
++        // Recoverable target failures must not block logical layout.
++        if ((!targetWidth || !targetHeight || !w || !h) && !syncTarget(w, h) && status != JUI_OK)
++            return;
+     }
+     try {
+         // Intrinsic text measurements belong to the previous pixel grid.
+@@ -571,16 +606,8 @@ void JuiWindow::paint() noexcept {
+         return;
+     // Layout and child placement are current; catch the GPU target up before
+     // recording. Any buffer prepared for the previous size is obsolete.
+-    if (width != targetWidth || height != targetHeight) {
+-        if (const auto result = jge_surface_resize(surface, width, height); result != JGE_OK) {
+-            status = windowStatus(result);
+-            return;
+-        }
+-        targetWidth = width;
+-        targetHeight = height;
+-        prepared = false;
+-        dirty = true;
+-    }
++    if ((!targetValid || width != targetWidth || height != targetHeight) && !syncTarget(width, height))
++        return;
+     // A prepared buffer is reusable only until newer damage arrives. JGE
+     // retains the frame permit on a busy Present, so rendering can replace
+     // the old contents without waiting for a second permit.
+@@ -589,8 +616,10 @@ void JuiWindow::paint() noexcept {
+     // A running transition rebuilds the scene at this frame's time. Frames
+     // are paced by the swap chain, so this costs one arrangement per refresh
+     // only while something moves; a settled window renders nothing.
+-    if (!prepared && scene->moving())
++    if (!prepared && scene->moving()) {
+         redraw();
++        if (status != JUI_OK) return;
++    }
+     // Retry a prepared buffer only while its scene is still current.
+     JgeStatus result = JGE_OK;
+     if (!prepared && dirty) {
+@@ -612,6 +641,7 @@ void JuiWindow::paint() noexcept {
+     else if (result == JGE_OK && dirty)
+         frameSchedule.invalidate(handle);
+     if (result == JGE_OCCLUDED) {
++        prepared = false;
+         dirty = true;
+     } else if (result != JGE_OK) {
+         status = windowStatus(result);
+diff --git a/platform/windows/host/Window.h b/platform/windows/host/Window.h
+index ae44d2f..6f9cba6 100644
+--- a/platform/windows/host/Window.h
++++ b/platform/windows/host/Window.h
+@@ -53,6 +53,8 @@ struct JuiWindow {
+     uint32_t width = 0, height = 0;
+     // Client geometry can advance ahead of the GPU target.
+     uint32_t targetWidth = 0, targetHeight = 0;
++    // A failed resize can release the target even when its old size is retained.
++    bool targetValid = true, targetRetryIssued = false;
+     float arrangedScale = 0;
+     jui::Index hovered = jui::none, focused = jui::none;
+     JuiTooltip *tooltip = nullptr;
+@@ -194,6 +196,7 @@ struct JuiWindow {
+     int notify(uint32_t event) noexcept;
+     void editChanged(JuiClick callback, uintptr_t tag = 0, bool valueChanged = true) noexcept;
+     bool selectEditText() noexcept;
++    bool syncTarget(uint32_t w, uint32_t h) noexcept;
+     void resize() noexcept;
+     void paint() noexcept;
+     bool input(UINT message, WPARAM word, LPARAM param, LRESULT &result) noexcept;

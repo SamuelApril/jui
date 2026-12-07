@@ -53,6 +53,8 @@ struct JuiWindow {
     uint32_t width = 0, height = 0;
     // Client geometry can advance ahead of the GPU target.
     uint32_t targetWidth = 0, targetHeight = 0;
+    // A failed resize can release the target even when its old size is retained.
+    bool targetValid = true, targetRetryIssued = false;
     float arrangedScale = 0;
     jui::Index hovered = jui::none, focused = jui::none;
     JuiTooltip *tooltip = nullptr;
@@ -194,6 +196,7 @@ struct JuiWindow {
     int notify(uint32_t event) noexcept;
     void editChanged(JuiClick callback, uintptr_t tag = 0, bool valueChanged = true) noexcept;
     bool selectEditText() noexcept;
+    bool syncTarget(uint32_t w, uint32_t h) noexcept;
     void resize() noexcept;
     void paint() noexcept;
     bool input(UINT message, WPARAM word, LPARAM param, LRESULT &result) noexcept;
