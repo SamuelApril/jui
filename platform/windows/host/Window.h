@@ -122,7 +122,7 @@ struct JuiWindow {
 
     ~JuiWindow();
     int open(const wchar_t *title, const JgeRect *region = nullptr) noexcept;
-    int refresh(bool *redrawn=nullptr) noexcept;
+    int refresh(bool *redrawn=nullptr, bool geometryChanged=false) noexcept;
     void prepareStyles(jui::Tree &tree);
     int publishStyles(JuiStylesheet *sheet) noexcept;
     void syncStyles() noexcept;
