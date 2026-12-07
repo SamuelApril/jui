@@ -560,12 +560,17 @@ void JuiWindow::paint() noexcept {
         prepared = false;
         dirty = true;
     }
+    // A prepared buffer is reusable only until newer damage arrives. JGE
+    // retains the frame permit on a busy Present, so rendering can replace
+    // the old contents without waiting for a second permit.
+    if (dirty)
+        prepared = false;
     // A running transition rebuilds the scene at this frame's time. Frames
     // are paced by the swap chain, so this costs one arrangement per refresh
     // only while something moves; a settled window renders nothing.
     if (!prepared && scene->moving())
         redraw();
-    // Keep an already prepared buffer when Present reports backpressure.
+    // Retry a prepared buffer only while its scene is still current.
     JgeStatus result = JGE_OK;
     if (!prepared && dirty) {
         result = scene->render(surface);

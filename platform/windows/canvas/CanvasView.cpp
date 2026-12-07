@@ -191,6 +191,11 @@ struct CanvasView final : JuiCanvas {
             prepared = false;
             dirty = true;
         }
+        // Damage received while Present was busy supersedes the retained
+        // buffer. Keep the existing schedule and frame permit; record the
+        // latest view into that buffer before trying to present it again.
+        if (dirty)
+            prepared = false;
         if (!prepared) {
             const auto ready = jui_canvas_ready(this);
             if (ready != JGE_OK) return ready;
