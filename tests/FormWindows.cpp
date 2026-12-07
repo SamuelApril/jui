@@ -864,6 +864,46 @@ int checkFixedContainer(HWND owner) {
     state.height = 47;
     CHECK(jui_win32_refresh(form.window) == JUI_OK);
     CHECK(state.footer.height > previous && state.footer.y + state.footer.height == bottom);
+
+    auto &window = *form.window;
+    // Both retained buffers should reuse their allocations once warmed.
+    window.placeSlots();
+    const auto *firstSlots = window.placedSlots.data();
+    window.placeSlots();
+    const auto *secondSlots = window.placedSlots.data();
+    CHECK(firstSlots && secondSlots && firstSlots != secondSlots);
+    for (int i = 0; i < 4; ++i) {
+        window.placeSlots();
+        CHECK(window.placedSlots.data() == (i % 2 ? secondSlots : firstSlots));
+    }
+
+    // Native client geometry and slots update synchronously, while the GPU
+    // target stays at its old size until the next paint. Do not pump messages
+    // between the two resizes.
+    const auto w = window.width, h = window.height;
+    const auto targetW = window.targetWidth, targetH = window.targetHeight;
+    CHECK(w && h && targetW == w && targetH == h);
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
+    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w + 12), int(h + 8), flags));
+    CHECK(window.status == JUI_OK && window.width == w + 12 && window.height == h + 8);
+    CHECK(window.targetWidth == targetW && window.targetHeight == targetH);
+    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w + 24), int(h + 16), flags));
+    CHECK(window.status == JUI_OK && window.width == w + 24 && window.height == h + 16);
+    CHECK(window.targetWidth == targetW && window.targetHeight == targetH);
+    CHECK(state.footer.y + state.footer.height == bottom + 16);
+    CHECK(!window.prepared && window.dirty);
+    window.paint();
+    CHECK(window.status == JUI_OK);
+    CHECK(window.targetWidth == window.width && window.targetHeight == window.height);
+
+    // Empty targets are suspended immediately, and restoration allocates
+    // synchronously so the first scheduled frame has a valid target.
+    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, 0, 0, flags));
+    CHECK(window.status == JUI_OK && !window.width && !window.height);
+    CHECK(!window.targetWidth && !window.targetHeight);
+    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w), int(h), flags));
+    CHECK(window.status == JUI_OK && window.width == w && window.height == h);
+    CHECK(window.targetWidth == w && window.targetHeight == h);
     return 0;
 }
 

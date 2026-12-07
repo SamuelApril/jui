@@ -51,6 +51,8 @@ struct JuiWindow {
     DWORD owner = GetCurrentThreadId();
     float scale = 1;
     uint32_t width = 0, height = 0;
+    // Client geometry can advance ahead of the GPU target.
+    uint32_t targetWidth = 0, targetHeight = 0;
     float arrangedScale = 0;
     jui::Index hovered = jui::none, focused = jui::none;
     JuiTooltip *tooltip = nullptr;
@@ -116,6 +118,7 @@ struct JuiWindow {
         RECT area;
     };
     std::vector<PlacedSlot> placedSlots;
+    std::vector<PlacedSlot> slotScratch; // Reuse storage across layout passes.
 
     ~JuiWindow();
     int open(const wchar_t *title, const JgeRect *region = nullptr) noexcept;

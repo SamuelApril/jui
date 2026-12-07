@@ -1,0 +1,168 @@
+diff --git a/platform/windows/host/README.md b/platform/windows/host/README.md
+index 41dea24..48281b2 100644
+--- a/platform/windows/host/README.md
++++ b/platform/windows/host/README.md
+@@ -30,6 +30,8 @@ The placement helpers skip unchanged rectangles and allocate no scene or
+ surface. Retained native siblings round shared edges identically at fractional
+ DPI and move together in one batch before callback slots place nested regions.
+ Forms and custom shells share the physical window placement record.
++The form host retains two slot buffers so stable placement sets reuse storage
++and failed candidate construction leaves the previous placement record intact.
+ 
+ Mount, open, focus, refresh, modality and close declarations are in
+ [`jui.h`](../../../include/jui.h). The owner thread controls handle lifetime.
+@@ -57,6 +59,10 @@ The owner-chain focus query lets a calling editor distinguish a temporary popup
+ The host uses the shared JUI reduced-motion query to apply Windows animation preferences to JSS transitions.
+ 
+ The resize notification follows client layout. Screens can post a command to redeclare content when a layout breakpoint changes.
++Live nonzero client resizes update layout and child placement immediately.
++Scheduled paint reconciles the GPU target to the latest dimensions before
++recording. Initial allocation, empty-target suspension and restoration
++remain synchronous.
+ 
+ `Frame.cpp` holds presenter frames (`jui_win32_frame_*`), `jui_win32_reparent` and `jui_win32_window_icon`.
+ 
+diff --git a/platform/windows/host/Window.cpp b/platform/windows/host/Window.cpp
+index d40ad08..04cfe6f 100644
+--- a/platform/windows/host/Window.cpp
++++ b/platform/windows/host/Window.cpp
+@@ -412,10 +412,10 @@ void JuiWindow::placeSlots(bool showing) noexcept {
+     const auto same = [](const RECT &a, const RECT &b) {
+         return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+     };
+-    auto stale = std::move(placedSlots);
+-    placedSlots.clear();
++    // Build the candidate without discarding committed placements.
++    slotScratch.clear();
+     try {
+-        placedSlots.reserve(view.slots.size());
++        slotScratch.reserve(view.slots.size());
+         for (const auto &node : view.nodes) {
+             if (node.kind != jui::Kind::slot) continue;
+             const auto &slot = view.slots[node.capacity];
+@@ -427,12 +427,14 @@ void JuiWindow::placeSlots(bool showing) noexcept {
+             const LONG left = edge(node.clip.x), top = edge(node.clip.y);
+             const RECT area{left, top, std::max(left, edge(node.clip.x + node.clip.width)),
+                             std::max(top, edge(node.clip.y + node.clip.height))};
+-            placedSlots.push_back({window, slot.place, node.tag, area});
++            slotScratch.push_back({window, slot.place, node.tag, area});
+         }
+     } catch (...) {
+         status = JUI_PLATFORM_ERROR;
+         return;
+     }
++    placedSlots.swap(slotScratch);
++    const auto &stale = slotScratch;
+     const auto known = [&](const PlacedSlot &item) -> const PlacedSlot * {
+         for (const auto &old : stale)
+             if (old.window == item.window && old.place == item.place && old.tag == item.tag) return &old;
+@@ -514,9 +516,15 @@ void JuiWindow::resize() noexcept {
+         prepared = false;
+         if (!w || !h)
+             frameSchedule.cancel(handle);
+-        if (const auto result = jge_surface_resize(surface, w, h); result != JGE_OK) {
+-            status = windowStatus(result);
+-            return;
++        // Allocate or restore a suspended target synchronously. During live
++        // nonzero resizes, commit only the latest dimensions at paint time.
++        if (!targetWidth || !targetHeight || !w || !h) {
++            if (const auto result = jge_surface_resize(surface, w, h); result != JGE_OK) {
++                status = windowStatus(result);
++                return;
++            }
++            targetWidth = w;
++            targetHeight = h;
+         }
+         width = w;
+         height = h;
+@@ -540,6 +548,18 @@ void JuiWindow::resize() noexcept {
+ void JuiWindow::paint() noexcept {
+     if (!surface || status != JUI_OK || !width || !height)
+         return;
++    // Layout and child placement are current; catch the GPU target up before
++    // recording. Any buffer prepared for the previous size is obsolete.
++    if (width != targetWidth || height != targetHeight) {
++        if (const auto result = jge_surface_resize(surface, width, height); result != JGE_OK) {
++            status = windowStatus(result);
++            return;
++        }
++        targetWidth = width;
++        targetHeight = height;
++        prepared = false;
++        dirty = true;
++    }
+     // A running transition rebuilds the scene at this frame's time. Frames
+     // are paced by the swap chain, so this costs one arrangement per refresh
+     // only while something moves; a settled window renders nothing.
+diff --git a/platform/windows/host/Window.h b/platform/windows/host/Window.h
+index 7c9086b..3ed9a11 100644
+--- a/platform/windows/host/Window.h
++++ b/platform/windows/host/Window.h
+@@ -51,6 +51,8 @@ struct JuiWindow {
+     DWORD owner = GetCurrentThreadId();
+     float scale = 1;
+     uint32_t width = 0, height = 0;
++    // Client geometry can advance ahead of the GPU target.
++    uint32_t targetWidth = 0, targetHeight = 0;
+     float arrangedScale = 0;
+     jui::Index hovered = jui::none, focused = jui::none;
+     JuiTooltip *tooltip = nullptr;
+@@ -116,6 +118,7 @@ struct JuiWindow {
+         RECT area;
+     };
+     std::vector<PlacedSlot> placedSlots;
++    std::vector<PlacedSlot> slotScratch; // Reuse storage across layout passes.
+ 
+     ~JuiWindow();
+     int open(const wchar_t *title, const JgeRect *region = nullptr) noexcept;
+diff --git a/tests/FormWindows.cpp b/tests/FormWindows.cpp
+index 2d79dae..b00d023 100644
+--- a/tests/FormWindows.cpp
++++ b/tests/FormWindows.cpp
+@@ -864,6 +864,46 @@ int checkFixedContainer(HWND owner) {
+     state.height = 47;
+     CHECK(jui_win32_refresh(form.window) == JUI_OK);
+     CHECK(state.footer.height > previous && state.footer.y + state.footer.height == bottom);
++
++    auto &window = *form.window;
++    // Both retained buffers should reuse their allocations once warmed.
++    window.placeSlots();
++    const auto *firstSlots = window.placedSlots.data();
++    window.placeSlots();
++    const auto *secondSlots = window.placedSlots.data();
++    CHECK(firstSlots && secondSlots && firstSlots != secondSlots);
++    for (int i = 0; i < 4; ++i) {
++        window.placeSlots();
++        CHECK(window.placedSlots.data() == (i % 2 ? secondSlots : firstSlots));
++    }
++
++    // Native client geometry and slots update synchronously, while the GPU
++    // target stays at its old size until the next paint. Do not pump messages
++    // between the two resizes.
++    const auto w = window.width, h = window.height;
++    const auto targetW = window.targetWidth, targetH = window.targetHeight;
++    CHECK(w && h && targetW == w && targetH == h);
++    constexpr UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
++    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w + 12), int(h + 8), flags));
++    CHECK(window.status == JUI_OK && window.width == w + 12 && window.height == h + 8);
++    CHECK(window.targetWidth == targetW && window.targetHeight == targetH);
++    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w + 24), int(h + 16), flags));
++    CHECK(window.status == JUI_OK && window.width == w + 24 && window.height == h + 16);
++    CHECK(window.targetWidth == targetW && window.targetHeight == targetH);
++    CHECK(state.footer.y + state.footer.height == bottom + 16);
++    CHECK(!window.prepared && window.dirty);
++    window.paint();
++    CHECK(window.status == JUI_OK);
++    CHECK(window.targetWidth == window.width && window.targetHeight == window.height);
++
++    // Empty targets are suspended immediately, and restoration allocates
++    // synchronously so the first scheduled frame has a valid target.
++    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, 0, 0, flags));
++    CHECK(window.status == JUI_OK && !window.width && !window.height);
++    CHECK(!window.targetWidth && !window.targetHeight);
++    CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w), int(h), flags));
++    CHECK(window.status == JUI_OK && window.width == w && window.height == h);
++    CHECK(window.targetWidth == w && window.targetHeight == h);
+     return 0;
+ }
+ 

@@ -412,10 +412,10 @@ void JuiWindow::placeSlots(bool showing) noexcept {
     const auto same = [](const RECT &a, const RECT &b) {
         return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
     };
-    auto stale = std::move(placedSlots);
-    placedSlots.clear();
+    // Build the candidate without discarding committed placements.
+    slotScratch.clear();
     try {
-        placedSlots.reserve(view.slots.size());
+        slotScratch.reserve(view.slots.size());
         for (const auto &node : view.nodes) {
             if (node.kind != jui::Kind::slot) continue;
             const auto &slot = view.slots[node.capacity];
@@ -427,12 +427,14 @@ void JuiWindow::placeSlots(bool showing) noexcept {
             const LONG left = edge(node.clip.x), top = edge(node.clip.y);
             const RECT area{left, top, std::max(left, edge(node.clip.x + node.clip.width)),
                             std::max(top, edge(node.clip.y + node.clip.height))};
-            placedSlots.push_back({window, slot.place, node.tag, area});
+            slotScratch.push_back({window, slot.place, node.tag, area});
         }
     } catch (...) {
         status = JUI_PLATFORM_ERROR;
         return;
     }
+    placedSlots.swap(slotScratch);
+    const auto &stale = slotScratch;
     const auto known = [&](const PlacedSlot &item) -> const PlacedSlot * {
         for (const auto &old : stale)
             if (old.window == item.window && old.place == item.place && old.tag == item.tag) return &old;
@@ -514,9 +516,15 @@ void JuiWindow::resize() noexcept {
         prepared = false;
         if (!w || !h)
             frameSchedule.cancel(handle);
-        if (const auto result = jge_surface_resize(surface, w, h); result != JGE_OK) {
-            status = windowStatus(result);
-            return;
+        // Allocate or restore a suspended target synchronously. During live
+        // nonzero resizes, commit only the latest dimensions at paint time.
+        if (!targetWidth || !targetHeight || !w || !h) {
+            if (const auto result = jge_surface_resize(surface, w, h); result != JGE_OK) {
+                status = windowStatus(result);
+                return;
+            }
+            targetWidth = w;
+            targetHeight = h;
         }
         width = w;
         height = h;
@@ -540,6 +548,18 @@ void JuiWindow::resize() noexcept {
 void JuiWindow::paint() noexcept {
     if (!surface || status != JUI_OK || !width || !height)
         return;
+    // Layout and child placement are current; catch the GPU target up before
+    // recording. Any buffer prepared for the previous size is obsolete.
+    if (width != targetWidth || height != targetHeight) {
+        if (const auto result = jge_surface_resize(surface, width, height); result != JGE_OK) {
+            status = windowStatus(result);
+            return;
+        }
+        targetWidth = width;
+        targetHeight = height;
+        prepared = false;
+        dirty = true;
+    }
     // A running transition rebuilds the scene at this frame's time. Frames
     // are paced by the swap chain, so this costs one arrangement per refresh
     // only while something moves; a settled window renders nothing.

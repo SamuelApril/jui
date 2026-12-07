@@ -30,6 +30,8 @@ The placement helpers skip unchanged rectangles and allocate no scene or
 surface. Retained native siblings round shared edges identically at fractional
 DPI and move together in one batch before callback slots place nested regions.
 Forms and custom shells share the physical window placement record.
+The form host retains two slot buffers so stable placement sets reuse storage
+and failed candidate construction leaves the previous placement record intact.
 
 Mount, open, focus, refresh, modality and close declarations are in
 [`jui.h`](../../../include/jui.h). The owner thread controls handle lifetime.
@@ -57,6 +59,10 @@ The owner-chain focus query lets a calling editor distinguish a temporary popup 
 The host uses the shared JUI reduced-motion query to apply Windows animation preferences to JSS transitions.
 
 The resize notification follows client layout. Screens can post a command to redeclare content when a layout breakpoint changes.
+Live nonzero client resizes update layout and child placement immediately.
+Scheduled paint reconciles the GPU target to the latest dimensions before
+recording. Initial allocation, empty-target suspension and restoration
+remain synchronous.
 
 `Frame.cpp` holds presenter frames (`jui_win32_frame_*`), `jui_win32_reparent` and `jui_win32_window_icon`.
 
