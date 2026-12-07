@@ -1,4 +1,5 @@
 #include "Window.h"
+#include "ChildPlacement.h"
 #include "controls/ListAccessibility.h"
 #include <jui_form_extras.h>
 #include "layout/core/Tabs.h"
@@ -457,22 +458,29 @@ void JuiWindow::placeSlots(bool showing) noexcept {
         for (const auto &item : placedSlots)
             kept = kept || (old.window == item.window && old.place == item.place && old.tag == item.tag);
         if (kept) continue;
-        if (old.window && IsWindow(old.window)) ShowWindow(old.window, SW_HIDE);
-        else if (old.place) try { old.place(state, old.tag, {}, false); } catch (...) {}
+        if (old.window) {
+            // A removed slot no longer owns a child that has been reparented.
+            if (GetParent(old.window) == handle && (GetWindowLongPtrW(old.window, GWL_STYLE) & WS_VISIBLE))
+                ShowWindow(old.window, SW_HIDE);
+        } else if (old.place) try { old.place(state, old.tag, {}, false); } catch (...) {}
     }
     const auto changed = [&](const PlacedSlot &item) {
         const auto *old = known(item);
         return showing || !old || !same(old->area, item.area);
     };
     const auto hasExtent = [](const RECT &area) { return area.right > area.left && area.bottom > area.top; };
-    const auto flags = [&](const PlacedSlot &item) {
-        const bool visible = hasExtent(item.area);
-        const bool wasVisible = (GetWindowLongPtrW(item.window, GWL_STYLE) & WS_VISIBLE) != 0;
-        const UINT visibility = visible == wasVisible ? 0 : visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW;
-        return SWP_NOZORDER | SWP_NOACTIVATE | visibility;
-    };
     int nativeCount = 0;
-    for (const auto &item : placedSlots) if (item.window && changed(item)) ++nativeCount;
+    for (auto &item : placedSlots) {
+        if (!item.window || !changed(item) || GetParent(item.window) != handle) continue;
+        const auto &a = item.area;
+        const auto flags = jui::childPlacementFlags(item.window, a.left, a.top,
+            a.right - a.left, a.bottom - a.top,
+            SWP_NOZORDER | SWP_NOACTIVATE | (hasExtent(a) ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+        if (jui::childPlacementNeeded(flags)) {
+            item.positionFlags = flags;
+            ++nativeCount;
+        }
+    }
     // Native siblings move together. Application callbacks can place nested
     // regions after the direct children have taken their new geometry.
     bool positioned = false;
@@ -480,20 +488,19 @@ void JuiWindow::placeSlots(bool showing) noexcept {
         auto batch = BeginDeferWindowPos(nativeCount);
         for (const auto &item : placedSlots) {
             if (!batch) break;
-            if (!item.window || !changed(item)) continue;
+            if (!item.positionFlags) continue;
             const auto &a = item.area;
             batch = DeferWindowPos(batch, item.window, nullptr, a.left, a.top,
-                a.right - a.left, a.bottom - a.top, flags(item));
+                a.right - a.left, a.bottom - a.top, item.positionFlags);
         }
         positioned = batch && EndDeferWindowPos(batch);
     }
     for (const auto &item : placedSlots) {
-        if (!changed(item)) continue;
         const auto &a = item.area;
         if (item.window) {
-            if (!positioned)
-                SetWindowPos(item.window, nullptr, a.left, a.top, a.right - a.left, a.bottom - a.top, flags(item));
-        } else {
+            if (!positioned && item.positionFlags && GetParent(item.window) == handle)
+                SetWindowPos(item.window, nullptr, a.left, a.top, a.right - a.left, a.bottom - a.top, item.positionFlags);
+        } else if (changed(item)) {
             const JgeRect area{uint32_t(std::max(0L, a.left)), uint32_t(std::max(0L, a.top)),
                                uint32_t(a.right - a.left), uint32_t(a.bottom - a.top)};
             try { item.place(state, item.tag, area, hasExtent(a)); } catch (...) {}

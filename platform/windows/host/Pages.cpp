@@ -1,4 +1,5 @@
 #include <jui.h>
+#include "ChildPlacement.h"
 #include <windows.h>
 #include <cmath>
 #include <climits>
@@ -10,17 +11,8 @@ constexpr UINT hideFlags = placeFlags | SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE
 // Avoid sending nested window-position messages when a retained child has
 // already received this rectangle from another layer of the layout.
 bool placeChild(HWND child, int x, int y, int width, int height, UINT flags) noexcept {
-    RECT rect{};
-    if (GetWindowRect(child, &rect)) {
-        MapWindowPoints(nullptr, GetParent(child), reinterpret_cast<POINT *>(&rect), 2);
-        if (rect.left == x && rect.top == y) flags |= SWP_NOMOVE;
-        if (rect.right - rect.left == width && rect.bottom - rect.top == height) flags |= SWP_NOSIZE;
-    }
-    if ((flags & SWP_SHOWWINDOW) && (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE))
-        flags &= ~SWP_SHOWWINDOW;
-    constexpr UINT unchanged = SWP_NOMOVE | SWP_NOSIZE;
-    if ((flags & unchanged) == unchanged && !(flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))) return true;
-    return SetWindowPos(child, nullptr, x, y, width, height, flags) != FALSE;
+    flags = jui::childPlacementFlags(child, x, y, width, height, flags);
+    return !jui::childPlacementNeeded(flags) || SetWindowPos(child, nullptr, x, y, width, height, flags) != FALSE;
 }
 
 bool pageOf(HWND parent, HWND child, DWORD thread) noexcept {
@@ -97,19 +89,26 @@ int jui_win32_select_page(void *host, void *previous, void *page) {
         (old && !pageOf(parent, old, thread)) || (child && !pageOf(parent, child, thread)))
         return JUI_INVALID_VIEW;
     if (!child)
-        return !old || SetWindowPos(old, nullptr, 0, 0, 0, 0, hideFlags) ? JUI_OK : JUI_PLATFORM_ERROR;
+        return !old || placeChild(old, 0, 0, 0, 0, hideFlags) ? JUI_OK : JUI_PLATFORM_ERROR;
 
     RECT client{};
     if (!GetClientRect(parent, &client)) return JUI_PLATFORM_ERROR;
     constexpr UINT showFlags = placeFlags | SWP_SHOWWINDOW;
     if (!old || old == child)
-        return SetWindowPos(child, nullptr, 0, 0, client.right, client.bottom, showFlags) ? JUI_OK : JUI_PLATFORM_ERROR;
+        return placeChild(child, 0, 0, client.right, client.bottom, showFlags) ? JUI_OK : JUI_PLATFORM_ERROR;
 
     // Both pages share the same parent. Apply the two visibility changes in
     // one window-position batch, without reparenting or borrowing focus.
+    const auto oldFlags = jui::childPlacementFlags(old, 0, 0, 0, 0, hideFlags);
+    const auto newFlags = jui::childPlacementFlags(child, 0, 0, client.right, client.bottom, showFlags);
+    const bool hide = jui::childPlacementNeeded(oldFlags), show = jui::childPlacementNeeded(newFlags);
+    if (!hide)
+        return !show || SetWindowPos(child, nullptr, 0, 0, client.right, client.bottom, newFlags) ? JUI_OK : JUI_PLATFORM_ERROR;
+    if (!show)
+        return SetWindowPos(old, nullptr, 0, 0, 0, 0, oldFlags) ? JUI_OK : JUI_PLATFORM_ERROR;
     auto batch = BeginDeferWindowPos(2);
-    if (batch) batch = DeferWindowPos(batch, old, nullptr, 0, 0, 0, 0, hideFlags);
-    if (batch) batch = DeferWindowPos(batch, child, nullptr, 0, 0, client.right, client.bottom, showFlags);
+    if (batch) batch = DeferWindowPos(batch, old, nullptr, 0, 0, 0, 0, oldFlags);
+    if (batch) batch = DeferWindowPos(batch, child, nullptr, 0, 0, client.right, client.bottom, newFlags);
     return batch && EndDeferWindowPos(batch) ? JUI_OK : JUI_PLATFORM_ERROR;
 }
 

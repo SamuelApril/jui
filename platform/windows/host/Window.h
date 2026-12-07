@@ -116,6 +116,7 @@ struct JuiWindow {
         JuiSlotPlace place;
         uintptr_t tag;
         RECT area;
+        UINT positionFlags = 0; // Pending native placement for this pass; zero is a no-op.
     };
     std::vector<PlacedSlot> placedSlots;
     std::vector<PlacedSlot> slotScratch; // Reuse storage across layout passes.
