@@ -1,5 +1,7 @@
 #include "Window.h"
 #include "frames/FramePerf.h"
+#include "frames/GeometryFrame.h"
+#include "backends/d3d11/FrameWait.h"
 #include "ChildPlacement.h"
 #include "controls/ListAccessibility.h"
 #include "layout/core/Tabs.h"
@@ -221,7 +223,6 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
     if (dividerDrag != jui::none) {
         // A declaration can replace the indexed node. Normal release or
         // capture loss has already flushed the final requested extent.
-        KillTimer(handle, dividerLayoutTimer);
         pendingDividerLayout = jui::none;
         const auto index = std::exchange(dividerDrag, jui::none);
         if (GetCapture() == handle) ReleaseCapture();
@@ -315,8 +316,30 @@ void JuiWindow::fit() noexcept {
 
 void JuiWindow::invalidate() noexcept {
     dirty = true;
-    if (status == JUI_OK)
+    // Damage inside a geometry frame presents when the frame ends, together
+    // with the child placement that caused it.
+    if (status == JUI_OK && !jui::geometry::enlist(handle))
         frameSchedule.invalidate(handle);
+}
+
+// End of a geometry frame: settle any replayed geometry, match the GPU target
+// to the client and present before returning. Falls back to the scheduled
+// paint when the target or the frame permit is not available in time.
+void JuiWindow::geometryFrame() noexcept {
+    if (!handle || !surface || status != JUI_OK || !width || !height || deviceRecoveryPending ||
+        inCallback || placingSlots || resizingClient || !dirty)
+        return;
+    if (resizePending) resize();
+    if (!handle || !surface || status != JUI_OK) return;
+    frameSchedule.cancel(handle);
+    if ((!targetValid || width != targetWidth || height != targetHeight) && !syncTarget(width, height))
+        return; // syncTarget scheduled its own retry.
+    if (jge::d3d11::awaitFramePermit(surface, jui::geometry::permitWaitMs) != JGE_OK) {
+        jui::perf::event(jui::perf::Event::geometryLate);
+        frameSchedule.invalidate(handle);
+        return;
+    }
+    paint();
 }
 
 void JuiWindow::interaction() noexcept {
@@ -834,6 +857,10 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
     auto *self = reinterpret_cast<JuiWindow *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!self)
         return DefWindowProcW(hwnd, message, word, param);
+    if (message == jui::geometry::frameMessage()) {
+        self->geometryFrame();
+        return 0;
+    }
     switch (message) {
     case WM_CLOSE: {
         if (self->inCallback || !jui::enabledWindow(hwnd) || !self->notify(JUI_WINDOW_CLOSE_REQUEST)) return 0;
@@ -861,7 +888,6 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
     case WM_NCDESTROY:
         self->geometryWakePosted = false;
         self->resizePending = self->showSlotsPending = self->resizeNoticePending = false;
-        KillTimer(hwnd, dividerLayoutTimer);
         self->pendingDividerLayout = jui::none;
         self->frameSchedule.cancel(hwnd);
         if (self->scene) self->scene->theme(nullptr); // The sheet goes with the styles.
@@ -926,13 +952,25 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
             return 0;
         }
         break;
-    case WM_SIZE:
-        if (word != SIZE_MINIMIZED)
-            self->invalidate();
-        else
+    case WM_ENTERSIZEMOVE:
+        self->sizingLoop = true;
+        break;
+    case WM_EXITSIZEMOVE:
+        self->sizingLoop = false;
+        break;
+    case WM_SIZE: {
+        if (word == SIZE_MINIMIZED) {
             self->frameSchedule.cancel(hwnd);
+            self->resize();
+            return 0;
+        }
+        // Lay out, place children and present them as one composed frame.
+        // A live window drag aligns each step with the compositor.
+        jui::geometry::Scope frame(!self->parent && self->sizingLoop);
+        self->invalidate();
         self->resize();
         return 0;
+    }
     case WM_SHOWWINDOW:
         if (word)
             self->invalidate();
@@ -949,10 +987,6 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         break;
     case jui::FrameSchedule::message:
     case WM_TIMER:
-        if (message == WM_TIMER && word == dividerLayoutTimer) {
-            self->flushDividerLayout(false);
-            return 0;
-        }
         if (self->frameSchedule.dispatch(hwnd, message, word))
             self->paint();
         return 0;

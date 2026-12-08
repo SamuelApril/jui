@@ -80,8 +80,8 @@ Host child pages mount in those rectangles.
 `jui_split_layout_pinned` preserves one pane's requested extent while its
 neighbor yields to a smaller window. A hidden pane gives all available space
 to its neighbor and consumes no divider width. `jui::SplitInput` uses that
-geometry for pointer hit testing, capture, the resize cursor and tooltip. It
-coalesces move events and applies the last pointer position on release.
+geometry for pointer hit testing, capture, the resize cursor and tooltip. Each move is a
+compositor-aligned geometry frame; release applies the last pointer position.
 Embedding hosts supply pane state, a logical-coordinate extent and placement
 callbacks. The host paints the returned grip rectangle.
 The public C++ input control has no declarative JSS divider or keyboard binding

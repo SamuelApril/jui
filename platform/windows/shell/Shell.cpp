@@ -1,4 +1,5 @@
 #include "Shell.h"
+#include "frames/GeometryFrame.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -41,7 +42,7 @@ int JuiShell::notify(uint32_t event) noexcept {
 }
 void JuiShell::invalidate() noexcept {
     captionDirty = true;
-    frameSchedule.invalidate(caption);
+    if (!jui::geometry::enlist(caption)) frameSchedule.invalidate(caption);
 }
 void JuiShell::restoreFocus() noexcept {
     // The host itself is not an editor/control. Retain the last native child,

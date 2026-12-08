@@ -59,9 +59,10 @@ The owner-chain focus query lets a calling editor distinguish a temporary popup 
 The host uses the shared JUI reduced-motion query to apply Windows animation preferences to JSS transitions.
 
 The resize notification follows client layout. Screens can post a command to redeclare content when a layout breakpoint changes.
-Live nonzero client resizes update layout and child placement immediately.
-Scheduled paint reconciles the GPU target to the latest dimensions before
-recording. Initial allocation, empty-target suspension and restoration
+Live nonzero client resizes update layout and child placement immediately
+inside a [geometry frame](../frames/README.md#geometry-frames-8-december-2026):
+the form and every child that changed present before `WM_SIZE` returns.
+Scheduled paint reconciles the GPU target to the latest dimensions otherwise. Initial allocation, empty-target suspension and restoration
 remain synchronous.
 A device-loss result retires the affected host's renderer on the next
 eligible paint. Hosts acquire a healthy shared graphics generation without

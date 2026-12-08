@@ -98,11 +98,9 @@ struct JuiWindow {
     // Divider drag: the divider, the pointer coordinate along its axis and
     // the extent when the drag began (restored by Escape).
     jui::Index dividerDrag = jui::none, pendingDividerLayout = jui::none;
-    static constexpr UINT_PTR dividerLayoutTimer = 0x4a44;
+    void flushDividerLayout() noexcept;
+    // A JUI_DIVIDER_BATCHED drag keeps its capture across app refreshes.
     bool batchedDivider() const noexcept;
-    void flushDividerLayout(bool force = true) noexcept;
-    std::chrono::steady_clock::time_point dividerNextLayout{};
-    std::chrono::microseconds dividerInterval{16667};
     float pendingDividerExtent = 0;
     float dividerPointer = 0, dividerStart = 0;
     std::vector<int32_t> dividerWeights; // Prior weighted shares for Escape.
@@ -132,6 +130,7 @@ struct JuiWindow {
     bool placingSlots = false, resizingClient = false;
     bool resizePending = false, showSlotsPending = false, resizeNoticePending = false;
     bool geometryWakePosted = false;
+    bool sizingLoop = false; // Between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE.
     static constexpr UINT geometryWake = WM_APP + 0x94;
 
     ~JuiWindow();
@@ -196,7 +195,7 @@ struct JuiWindow {
     bool scrubInput(const JuiInputEvent &) noexcept;
     bool scrubCursor() noexcept;
     jui::Index scrubAt(float x, float y) const noexcept;
-    void moveDivider(jui::Index index, float extent, bool batched = false) noexcept;
+    void moveDivider(jui::Index index, float extent, bool aligned = false) noexcept;
     void dividerChanged(jui::Index index) noexcept;
     void dividerGesture(jui::Index index, bool begin) noexcept;
     // Lay out the current tree again (no describe) and place slot windows.
@@ -213,6 +212,7 @@ struct JuiWindow {
     void resize(bool showing = false) noexcept;
     void resizeClient(bool showing) noexcept;
     void paint() noexcept;
+    void geometryFrame() noexcept;
     bool input(UINT message, WPARAM word, LPARAM param, LRESULT &result) noexcept;
     bool routeInput(const JuiInputEvent &event) noexcept;
     static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM word, LPARAM param) noexcept;

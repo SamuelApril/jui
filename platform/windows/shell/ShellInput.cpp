@@ -1,4 +1,6 @@
 #include "Shell.h"
+#include "frames/GeometryFrame.h"
+#include "backends/d3d11/FrameWait.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <algorithm>
@@ -98,6 +100,15 @@ LRESULT CALLBACK JuiShell::procedure(HWND hwnd, UINT message, WPARAM word, LPARA
                 s->paint();
             return 0;
         }
+        if (message == jui::geometry::frameMessage()) {
+            // Present the caption with the frame that resized it.
+            if (s->captionDirty && s->surface) {
+                s->frameSchedule.cancel(hwnd);
+                if (jge::d3d11::awaitFramePermit(s->surface, jui::geometry::permitWaitMs) == JGE_OK) s->paint();
+                else s->frameSchedule.invalidate(hwnd);
+            }
+            return 0;
+        }
         if (message == jui::FrameSchedule::message || message == WM_TIMER) {
             if (s->frameSchedule.dispatch(hwnd, message, word))
                 s->paint();
@@ -133,9 +144,15 @@ LRESULT CALLBACK JuiShell::procedure(HWND hwnd, UINT message, WPARAM word, LPARA
     }
     case WM_NCACTIVATE: s->invalidate(); return TRUE;
     case WM_ERASEBKGND: return eraseDark(hwnd, word);
-    case WM_ENTERSIZEMOVE: s->notify(JUI_SHELL_RESIZE_BEGIN); break;
-    case WM_EXITSIZEMOVE: s->notify(JUI_SHELL_RESIZE_END); break;
-    case WM_SIZE: s->layout(); return 0;
+    case WM_ENTERSIZEMOVE: s->sizingLoop = true; s->notify(JUI_SHELL_RESIZE_BEGIN); break;
+    case WM_EXITSIZEMOVE: s->sizingLoop = false; s->notify(JUI_SHELL_RESIZE_END); break;
+    case WM_SIZE: {
+        // The application's layout and every child it places present as one
+        // composed frame; a live window drag aligns it with the compositor.
+        jui::geometry::Scope frame(s->sizingLoop && word != SIZE_MINIMIZED);
+        s->layout();
+        return 0;
+    }
     case WM_SHOWWINDOW:
         if (word) s->invalidate();
         else s->frameSchedule.cancel(s->caption);

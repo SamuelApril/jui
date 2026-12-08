@@ -19,7 +19,7 @@ enum class Event : unsigned {
     request, coalesced, directWake, delayedWake, retry,
     retryCoalesced, dxgiWake, timerRetry, dispatch, staleTicket,
     windowBusy, canvasBusy, windowResizeError,
-    canvasResizeError, windowPresentOk, canvasPresentOk, dividerMove, dividerChanged, nativePlacement, slotCallback, geometryDeferred, geometryReplay, windowDeviceRecovery, canvasDeviceRecovery, count
+    canvasResizeError, windowPresentOk, canvasPresentOk, dividerMove, dividerChanged, nativePlacement, slotCallback, geometryDeferred, geometryReplay, windowDeviceRecovery, canvasDeviceRecovery, geometryFrame, geometryPresent, geometryLate, count
 };
 inline constexpr const char *phaseNames[] = {
     "refresh", "layout", "arrange", "slots", "window_resize", "window_paint",
@@ -31,7 +31,7 @@ inline constexpr const char *eventNames[] = {
     "request", "coalesced", "direct_wake", "delayed_wake", "retry",
     "retry_coalesced", "dxgi_wake", "timer_retry", "dispatch", "ignored_dispatch",
     "window_busy", "canvas_busy", "window_resize_error",
-    "canvas_resize_error", "window_present_ok", "canvas_present_ok", "divider_move", "divider_changed", "native_placement", "slot_callback", "geometry_deferred", "geometry_replay", "window_device_recovery", "canvas_device_recovery"
+    "canvas_resize_error", "window_present_ok", "canvas_present_ok", "divider_move", "divider_changed", "native_placement", "slot_callback", "geometry_deferred", "geometry_replay", "window_device_recovery", "canvas_device_recovery", "geometry_frame", "geometry_present", "geometry_late"
 };
 static_assert(sizeof(phaseNames) / sizeof(*phaseNames) == unsigned(Phase::count));
 static_assert(sizeof(eventNames) / sizeof(*eventNames) == unsigned(Event::count));

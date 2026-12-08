@@ -1,17 +1,12 @@
+// Pointer input for embedded split panes. Each drag step is one
+// compositor-aligned geometry frame (frames/GeometryFrame.h); moves that
+// arrive while a step waits coalesce in the message queue.
 #include <jui.h>
+#include "frames/GeometryFrame.h"
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 
 namespace jui {
-namespace {
-constexpr uint64_t frameMs = 16;
-
-uint64_t nowMs() {
-    using namespace std::chrono;
-    return uint64_t(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-}
-}
 
 SplitInput::~SplitInput() { detach(); }
 
@@ -32,7 +27,6 @@ void SplitInput::detach() {
     cancel();
     window_ = nullptr;
     jui_tooltip_destroy(std::exchange(tip_, nullptr));
-    jui_timer_destroy(std::exchange(timer_, nullptr));
     jui_input_unbind(std::exchange(input_, nullptr));
 }
 
@@ -70,19 +64,17 @@ bool SplitInput::resizeDivider(size_t divider, int32_t delta) {
     return true;
 }
 
-void SplitInput::move() {
-    jui_timer_cancel(timer_);
-    if (!std::exchange(pending_, false) || !dragging_) return;
+void SplitInput::move(int32_t position, bool aligned) {
+    if (!dragging_) return;
     const auto view = host_.view(host_.state);
     if (!view.items || dragging_ >= view.count) return;
-    const auto delta = pendingPosition_ - grab_ - view.items[dragging_].offset;
-    nextMove_ = nowMs() + frameMs;
+    const auto delta = position - grab_ - view.items[dragging_].offset;
+    // The host's placement and the resulting Presents form one frame.
+    geometry::Scope frame(aligned);
     resizeDivider(dragging_, delta);
 }
 
 void SplitInput::finish() {
-    jui_timer_cancel(timer_);
-    pending_ = false;
     if (!std::exchange(dragging_, 0)) return;
     // Clear drag state before release delivers a synchronous capture-loss event.
     if (input_) jui_input_capture(input_, false);
@@ -131,12 +123,7 @@ bool SplitInput::input(JuiInputPort *port, const JuiInputEvent &event) {
         }
     }
     if (event.kind == JUI_INPUT_POINTER_MOVE && dragging_) {
-        pendingPosition_ = at;
-        const bool first = !std::exchange(pending_, true);
-        const auto now = nowMs();
-        if (!coalesce_ || now >= nextMove_) move();
-        else if (first && jui_win32_after(window_, &timer_, uint32_t(nextMove_ - now),
-                 [](void *state) { static_cast<SplitInput *>(state)->move(); }, this) != JGE_OK) move();
+        move(at, true);
         return true;
     }
     if (pointer.button != JUI_BUTTON_LEFT) return false;
@@ -144,19 +131,13 @@ bool SplitInput::input(JuiInputPort *port, const JuiInputEvent &event) {
         if (!jui_input_capture(port, true)) return false;
         dragging_ = active;
         grab_ = at - view.items[active].offset;
-        nextMove_ = 0;
         hinted_ = 0;
         jui_tooltip_hide(tip_);
         if (host_.dragging) host_.dragging(host_.state, true);
         return true;
     }
     if (event.kind == JUI_INPUT_POINTER_UP && dragging_) {
-        // The release can arrive while a move is queued at the frame limit.
-        if (coalesce_ || pending_) {
-            pendingPosition_ = at;
-            pending_ = true;
-            move();
-        }
+        move(at, false); // Release applies the final pointer position.
         finish();
         return true;
     }

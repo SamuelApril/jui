@@ -223,6 +223,28 @@ void cancelFrameWake(JgeSurface *base) noexcept {
         surface.permit = true;
 }
 
+JgeStatus awaitFramePermit(JgeSurface *base, DWORD timeoutMs) noexcept {
+    auto &surface = *static_cast<Surface *>(base);
+    if (const auto available = live(surface); available != JGE_OK)
+        return available;
+    if (!visible(surface))
+        return JGE_OCCLUDED;
+    if (!surface.target)
+        return JGE_NOT_READY;
+    if (surface.permit)
+        return JGE_OK;
+    // A pool wait may already hold the grant; collect it rather than wait.
+    if (surface.frameWait.armed() && surface.frameWait.cancel()) {
+        surface.permit = true;
+        return JGE_OK;
+    }
+    const auto result = WaitForSingleObject(surface.readyEvent, timeoutMs);
+    if (result != WAIT_OBJECT_0)
+        return result == WAIT_TIMEOUT ? JGE_NOT_READY : JGE_PLATFORM_ERROR;
+    surface.permit = true;
+    return JGE_OK;
+}
+
 JgeStatus clear(JgeSurface &base, JgeColor color) noexcept {
     const auto available = ready(base);
     if (available != JGE_OK)

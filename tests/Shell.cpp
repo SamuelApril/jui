@@ -63,7 +63,6 @@ void checkSplit(HWND owner) {
         [](void *data, size_t) { ++static_cast<Split *>(data)->activated; },
         nullptr});
     check(split.attach(host.window), "JUI split input did not attach");
-    split.setCoalescing(true);
     const auto mouse = [&](UINT event, int logicalX, WPARAM buttons) {
         SendMessageW(host.window, event, buttons, MAKELPARAM(std::lround(logicalX * 1.25), 50));
     };

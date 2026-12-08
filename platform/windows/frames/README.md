@@ -18,6 +18,31 @@ patch 0015) was evaluated and removed on 2026-12-08: DXGI presents each swap
 chain separately, so grouping saved only posted messages while adding a root
 subclass, a registered message and reentrant SendMessage dispatch.
 
+## Geometry frames (8 December 2026)
+
+`GeometryFrame` turns one interactive layout step into one composed frame.
+Every JUI form, managed canvas, raw canvas and shell caption is its own
+flip-model swap chain, so moving an HWND used to show its previous buffer in
+the new rectangle until a later scheduled paint: panels, scrollbars and text
+shook while dividers or the window moved. Inside a frame, damage enlists the
+window instead of scheduling it. When the outermost frame ends, each enlisted
+window takes its DXGI frame permit (waiting at most 40 ms) and renders and
+presents before the step returns, so placement and pixels reach the same
+composition. Pointer-driven steps (divider drags, `SplitInput`, live window
+sizing, Juicer's drawer grip) are aligned: the step first waits for the
+compositor (`DwmFlush`), which also paces the drag to the display and lets
+newer pointer moves coalesce in the message queue. The 16 ms divider and split
+timers were removed. Every `WM_SIZE` of a form or canvas is an unaligned frame.
+Applications open frames with `jui_win32_geometry_begin/end`. A permit that
+does not arrive in time falls back to the scheduled paint and counts
+`geometry_late`. The approach follows Flutter's Windows embedder, which blocks
+`WM_SIZE` until a frame of the new size exists, and JUCE's vblank-paced resize
+repaints.
+
+Measured 8 December 2026 (isolated profile, AGENTS.md open, Explorer divider
+and drawer grip dragged): 20 geometry frames, 72 synchronous presents, 0 late.
+`canvas_busy` still counts ordinary DXGI pacing after a synchronous present.
+
 [Canvas and painter](../../../docs/painter-foundation.md)
 
 ## Opt-in CPU timing diagnostics (Windows)

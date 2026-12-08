@@ -1,5 +1,7 @@
 #include "Canvas.h"
 #include "frames/FramePerf.h"
+#include "frames/GeometryFrame.h"
+#include "backends/d3d11/FrameWait.h"
 #include <algorithm>
 #include <cmath>
 #include <commctrl.h>
@@ -128,6 +130,9 @@ struct CanvasView final : JuiCanvas {
         if (retiringDevice) return JGE_OK;
         if (!recoveringTarget && status != JGE_OK && status != JGE_OCCLUDED) return status;
         if (!shown || !hwnd || !width || !height || recording) return JGE_OK;
+        // Inside a geometry frame, present with the placement that caused
+        // this damage instead of on a later scheduled wake.
+        if (jui::geometry::enlist(hwnd)) return JGE_OK;
         const auto queued = schedule.request(hwnd, 0);
         if (queued != JGE_OK) fail(queued);
         return queued;
@@ -155,9 +160,30 @@ struct CanvasView final : JuiCanvas {
             int32_t(std::lround(height / scale)), scale);
         if (hwnd) request();
     }
+    // End of a geometry frame: render and present now, at the new size, so
+    // the compositor never shows the previous buffer in the moved rectangle.
+    void geometryFrame() {
+        if (recording || retiringDevice || !shown || !hwnd || !width || !height || !dirty) return;
+        schedule.cancel(hwnd);
+        if (!host.external_frame && ensureTarget() == JGE_OK && surface &&
+            jge::d3d11::awaitFramePermit(surface, jui::geometry::permitWaitMs) != JGE_OK) {
+            // The permit did not arrive in time; the ordinary wake presents.
+            jui::perf::event(jui::perf::Event::geometryLate);
+            request();
+            return;
+        }
+        drawFrame();
+    }
     bool message(UINT msg, WPARAM word, LPARAM, LRESULT &result) override {
+        if (msg == jui::geometry::frameMessage()) { geometryFrame(); result = 0; return true; }
         switch (msg) {
-        case WM_SIZE: case WM_DPICHANGED_AFTERPARENT: layout(); return true;
+        case WM_SIZE: case WM_DPICHANGED_AFTERPARENT: {
+            // The new size presents before this placement returns (or with
+            // the enclosing geometry frame), never a frame later.
+            jui::geometry::Scope step(false);
+            layout();
+            return true;
+        }
         case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE: case WM_THEMECHANGED: case WM_DEVICECHANGE:
             environmentChanged();
             return true;
@@ -225,7 +251,8 @@ struct CanvasView final : JuiCanvas {
             else retiredAtlas = true;
         }
     }
-    JgeStatus render() {
+    // Match the swap chain to the client size before recording.
+    JgeStatus ensureTarget() {
         if (!targetValid || width != targetWidth || height != targetHeight) {
             prepared = false;
             dirty = true;
@@ -247,6 +274,10 @@ struct CanvasView final : JuiCanvas {
             recoveringTarget = false;
             targetRetryIssued = targetFailureReported = false;
         }
+        return JGE_OK;
+    }
+    JgeStatus render() {
+        if (const auto target = ensureTarget(); target != JGE_OK) return target;
         // Damage received while Present was busy supersedes the retained
         // buffer. Keep the existing schedule and frame permit; record the
         // latest view into that buffer before trying to present it again.

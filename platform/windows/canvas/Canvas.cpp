@@ -1,4 +1,7 @@
 #include "Canvas.h"
+#include "frames/FramePerf.h"
+#include "frames/GeometryFrame.h"
+#include "backends/d3d11/FrameWait.h"
 #include <new>
 #include <utility>
 
@@ -55,6 +58,20 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM word, LPARAM param) {
     }
     if (!canvas) return DefWindowProcW(hwnd, msg, word, param);
     jui::CanvasDispatch lifetime(*canvas);
+    if (msg == jui::geometry::frameMessage() && !canvas->managed) {
+        // A raw canvas enlisted by jui_canvas_queue_frame inside a geometry
+        // frame: run its frame callback now, with the frame permit in hand.
+        canvas->schedule.cancel(hwnd);
+        if (!canvas->frame) return 0;
+        if (canvas->surface &&
+            jge::d3d11::awaitFramePermit(canvas->surface, jui::geometry::permitWaitMs) == JGE_NOT_READY) {
+            jui::perf::event(jui::perf::Event::geometryLate);
+            canvas->schedule.request(hwnd, 0);
+            return 0;
+        }
+        canvas->frame(canvas->frameState);
+        return 0;
+    }
     switch (msg) {
     case WM_NCDESTROY:
         canvas->schedule.cancel(hwnd);
@@ -154,8 +171,10 @@ JgeStatus jui_canvas_queue_frame(JuiCanvas *canvas, JuiCanvasFrame frame, void *
     const auto status = jui::canvasOwner(canvas);
     if (status != JGE_OK) return status;
     if (!frame || !canvas->hwnd) return JGE_INVALID_ARGUMENT;
-    if (const auto queued = canvas->schedule.request(canvas->hwnd, delay_ms); queued != JGE_OK)
-        return queued;
+    // Inside a geometry frame an immediate request presents when the frame ends.
+    if (!(delay_ms == 0 && IsWindowVisible(canvas->hwnd) && jui::geometry::enlist(canvas->hwnd)))
+        if (const auto queued = canvas->schedule.request(canvas->hwnd, delay_ms); queued != JGE_OK)
+            return queued;
     canvas->frame = frame;
     canvas->frameState = state;
     return JGE_OK;

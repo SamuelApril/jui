@@ -1070,7 +1070,9 @@ void jui_end(void);
    click, Enter or Space) runs reset, which may be NULL. The label names it
    for assistive technology (MSAA grip role). JSS selector: divider; width
    sets its thickness along the axis (default 6), background its fill. */
-/* Batch high-rate pointer moves for dividers that resize native child windows. */
+/* Every divider drag step is a compositor-aligned geometry frame. BATCHED
+   additionally keeps the drag's capture across application refreshes, for
+   dividers that resize native child windows. */
 enum { JUI_DIVIDER_AFTER = 1, JUI_DIVIDER_BATCHED = 2 };
 typedef struct JuiDivider {
     uint32_t size, abi_version;
@@ -1685,6 +1687,14 @@ int jui_win32_mount_region(const JuiWin32View *view, JgeRect area, JuiWindow **o
 /* Place and show a mounted child in its parent's physical client rectangle.
    Hiding preserves its position and does not transfer keyboard focus. */
 int jui_win32_place_view(JuiWindow *view, JgeRect area, bool visible);
+/* Geometry frames. Wrap one interactive layout step (an application-drawn
+   resize grip, a panel opening) so that every JUI window or canvas whose
+   geometry or drawing changes inside it presents before the outermost end
+   returns, in the same composition as the child placement. `aligned` first
+   waits for the compositor; pass true for pointer-driven drag steps only.
+   Frames nest and belong to the calling thread. */
+void jui_win32_geometry_begin(bool aligned);
+void jui_win32_geometry_end(void);
 /* Borrow the calling thread's focus HWND and check native child ownership. */
 void *jui_win32_focused_window(void);
 bool jui_win32_contains_window(void *parent, void *candidate);
@@ -3055,25 +3065,21 @@ public:
     bool attach(void *window);
     void detach();
     void cancel();
-    void setCoalescing(bool enabled) { coalesce_ = enabled; }
     bool grip(size_t divider, Grip &bounds) const;
     // Also used by hosts that provide keyboard or accessibility actions.
     bool resizeDivider(size_t divider, int32_t delta);
 private:
     bool enabled(size_t) const;
     bool input(JuiInputPort *, const JuiInputEvent &);
-    void move();
+    void move(int32_t position, bool aligned);
     void finish();
     void redraw() const;
     Host host_;
     void *window_ = nullptr;
     JuiInputPort *input_ = nullptr;
     JuiTooltip *tip_ = nullptr;
-    JuiTimer *timer_ = nullptr;
     size_t dragging_ = 0, hovered_ = 0, hinted_ = 0;
-    int32_t grab_ = 0, pendingPosition_ = 0;
-    uint64_t nextMove_ = 0;
-    bool coalesce_ = false, pending_ = false;
+    int32_t grab_ = 0;
 };
 
 // One modeless command popup. Flyouts share its HWND and focus lifetime.

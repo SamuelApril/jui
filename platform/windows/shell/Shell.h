@@ -24,6 +24,7 @@ struct JuiShell {
     int hovered = -1, pressed = -1;
     bool closing = false, destroying = false, notifying = false;
     bool captionDirty = true, captionPrepared = false;
+    bool sizingLoop = false; // Between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE.
     JgeStatus graphicsStatus = JGE_OK;
     uint64_t presentedFrames = 0;
     ~JuiShell();

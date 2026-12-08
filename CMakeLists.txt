@@ -128,6 +128,7 @@ target_sources(JuicerNativeUI PRIVATE
     platform/windows/canvas/Canvas.cpp
     platform/windows/canvas/CanvasView.cpp
     platform/windows/frames/FrameSchedule.cpp
+    platform/windows/frames/GeometryFrame.cpp
     platform/windows/styles/Styles.cpp
     platform/windows/styles/StyleWatch.cpp
     platform/windows/host/Accessibility.cpp

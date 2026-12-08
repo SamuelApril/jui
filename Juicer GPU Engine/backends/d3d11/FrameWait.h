@@ -40,5 +40,9 @@ private:
 JgeStatus queueFrameWake(JgeSurface *surface, HWND window, UINT message, WPARAM ticket) noexcept;
 bool frameWakeCompleted(const JgeSurface *surface) noexcept;
 void cancelFrameWake(JgeSurface *surface) noexcept;
+// Geometry frames present synchronously: take the frame permit now, waiting
+// at most `timeoutMs` for DXGI to release the previous frame. Cancels any
+// armed wake first. JGE_NOT_READY means the permit did not arrive in time.
+JgeStatus awaitFramePermit(JgeSurface *surface, DWORD timeoutMs) noexcept;
 
 }
