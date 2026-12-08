@@ -1,6 +1,6 @@
 // Pointer and keyboard input for jui_divider. A drag or key press writes the
 // app-owned extent and lays the existing tree out again. Workspace dividers
-// consume the latest pointer extent at most once per frame.
+// consume the latest pointer extent at a monitor-derived target cadence.
 #include "host/Window.h"
 #include "frames/FramePerf.h"
 #include "layout/Layout.h"
@@ -10,6 +10,29 @@
 
 namespace {
 constexpr float keyStep = 8, fineStep = 1;
+using Clock = std::chrono::steady_clock;
+
+// Sample once per gesture, not on the pointer hot path. This is the nominal
+// display mode, not a compositor or DXGI frame-ready signal. Cap the layout
+// cadence at 144 Hz until interactive layout costs have been measured.
+std::chrono::microseconds dragInterval(HWND window) noexcept {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    const auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    DWORD hz = 60;
+    if (monitor && GetMonitorInfoW(monitor, &info) &&
+        EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+        (mode.dmFields & DM_DISPLAYFREQUENCY) && mode.dmDisplayFrequency > 1)
+        hz = std::clamp<DWORD>(mode.dmDisplayFrequency, 30, 144);
+    return std::chrono::microseconds((1000000u + hz - 1) / hz);
+}
+
+UINT trailingDelay(Clock::duration remaining) noexcept {
+    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
+    return UINT(std::max<int64_t>(USER_TIMER_MINIMUM, ms));
+}
 
 // Pointer coordinate along the divider's axis in DIPs.
 float along(const jui::Tree &view, const jui::Node &node, const JuiInputEvent &event, float scale) noexcept {
@@ -44,18 +67,20 @@ bool JuiWindow::batchedDivider() const noexcept {
         (view.dividers[view.nodes[dividerDrag].capacity].flags & JUI_DIVIDER_BATCHED);
 }
 
-void JuiWindow::flushDividerLayout() noexcept {
+void JuiWindow::flushDividerLayout(bool force) noexcept {
+    if (pendingDividerLayout == jui::none) {
+        KillTimer(handle, dividerLayoutTimer);
+        return;
+    }
+    const auto now = Clock::now();
+    // A WM_TIMER already queued before KillTimer can arrive during another
+    // batch. Do not allow it to bypass the new gesture's deadline.
+    if (!force && now < dividerNextLayout &&
+        SetTimer(handle, dividerLayoutTimer, trailingDelay(dividerNextLayout - now), nullptr)) return;
     KillTimer(handle, dividerLayoutTimer);
     const auto index = std::exchange(pendingDividerLayout, jui::none);
-    if (index == jui::none) return;
-    jui::perf::Scope timing(jui::perf::Phase::dividerLayout);
-    relayout();
-    accessibilityEvent(EVENT_OBJECT_LOCATIONCHANGE, index);
-}
-
-void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexcept {
-    jui::perf::event(jui::perf::Event::dividerMove);
     if (index >= view.nodes.size() || view.nodes[index].kind != jui::Kind::divider) return;
+    float extent = pendingDividerExtent;
     const auto &node = view.nodes[index];
     const auto &divider = view.dividers[node.capacity];
     if (const auto *split = weighted(view, node, divider)) {
@@ -69,10 +94,32 @@ void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexce
         if (*divider.extent == extent) return;
         *divider.extent = extent;
     }
+    // Pace from the start of a layout, not its end; a slow layout consumes
+    // its own interval. Never accumulate missed intervals or catch up.
+    dividerNextLayout = now + dividerInterval;
     jui::perf::event(jui::perf::Event::dividerChanged);
+    jui::perf::Scope timing(jui::perf::Phase::dividerLayout);
+    relayout();
+    if (handle) accessibilityEvent(EVENT_OBJECT_LOCATIONCHANGE, index);
+}
+
+void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexcept {
+    jui::perf::event(jui::perf::Event::dividerMove);
+    if (index >= view.nodes.size() || view.nodes[index].kind != jui::Kind::divider) return;
+    // Keep the absolute desired extent, not a partially applied preference.
+    // Weighted splits still have the old arranged extents until relayout.
+    // Applying every intermediate move can leave stale preferred weights if
+    // the pointer returns to the arranged position before a batch is flushed.
     const bool queued = pendingDividerLayout != jui::none;
     pendingDividerLayout = index;
-    if (!batched || (!queued && !SetTimer(handle, dividerLayoutTimer, 16, nullptr)))
+    pendingDividerExtent = extent;
+    if (!batched) {
+        flushDividerLayout();
+        return;
+    }
+    const auto now = Clock::now();
+    if (now >= dividerNextLayout ||
+        (!queued && !SetTimer(handle, dividerLayoutTimer, trailingDelay(dividerNextLayout - now), nullptr)))
         flushDividerLayout();
 }
 
@@ -107,6 +154,10 @@ bool JuiWindow::dividerInput(const JuiInputEvent &event) noexcept {
             for (size_t i = 0; i < split->count; ++i) dividerWeights[i] = split->items[i].preferred;
         }
         dividerDrag = target;
+        if (batchedDivider()) {
+            dividerInterval = dragInterval(handle);
+            dividerNextLayout = Clock::now(); // Leading movement is immediate.
+        }
         dividerPointer = along(view, node, event, scale);
         // Start from what is on screen when space has compressed a pane.
         dividerStart = shownExtent(view, target);
@@ -139,8 +190,6 @@ bool JuiWindow::dividerInput(const JuiInputEvent &event) noexcept {
         return true;
     }
     case JUI_INPUT_CANCEL:
-        if (!batchedDivider()) return false;
-        [[fallthrough]];
     case JUI_INPUT_CAPTURE_LOST: {
         if (dividerDrag == jui::none || event.data.pointer.id) return false;
         // Another window took the mouse; keep the extent reached so far.
@@ -159,6 +208,10 @@ bool JuiWindow::dividerInput(const JuiInputEvent &event) noexcept {
             if (key != VK_ESCAPE) return true;
             const bool batched = batchedDivider();
             const auto index = std::exchange(dividerDrag, jui::none);
+            // Escape must not replay a queued pointer extent after restoring
+            // the original weights or fixed extent.
+            KillTimer(handle, dividerLayoutTimer);
+            pendingDividerLayout = jui::none;
             const auto &node = view.nodes[index];
             const auto &divider = view.dividers[node.capacity];
             if (const auto *split = weighted(view, node, divider)) {

@@ -4,6 +4,7 @@
 #include <oleacc.h>
 #include <jui.h>
 #include <memory>
+#include <chrono>
 #include "frames/FrameSchedule.h"
 #include "render/Scene.h"
 #include "styles/Styles.h"
@@ -98,7 +99,10 @@ struct JuiWindow {
     jui::Index dividerDrag = jui::none, pendingDividerLayout = jui::none;
     static constexpr UINT_PTR dividerLayoutTimer = 0x4a44;
     bool batchedDivider() const noexcept;
-    void flushDividerLayout() noexcept;
+    void flushDividerLayout(bool force = true) noexcept;
+    std::chrono::steady_clock::time_point dividerNextLayout{};
+    std::chrono::microseconds dividerInterval{16667};
+    float pendingDividerExtent = 0;
     float dividerPointer = 0, dividerStart = 0;
     std::vector<int32_t> dividerWeights; // Prior weighted shares for Escape.
     // Scrubby label (jui_scrub) drag. The callback, state and tag are copied

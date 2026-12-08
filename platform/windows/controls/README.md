@@ -52,6 +52,14 @@ axis, the resize cursor (through the window's `WM_SETCURSOR`), arrow/Home/End
 key resizing, Escape to restore and double-click reset. Each move writes the
 app-owned extent and calls `JuiWindow::relayout`, which lays out the existing
 tree and moves `jui_slot` child windows without calling the screen function.
+For `JUI_DIVIDER_BATCHED`, the first changed extent is applied immediately;
+later moves retain only the latest requested extent until a monotonic deadline
+based on the monitor's nominal refresh rate at gesture start (30–144 Hz,
+60 Hz fallback). The pointer path can meet sub-10 ms deadlines; a Win32
+window timer provides a trailing update when pointer events stop, subject to
+its minimum interval and message-loop latency. Release flushes the final
+extent; Escape discards pending movement before restoring the original size.
+This is layout pacing, not synchronization to actual swapchain presentation.
 
 Command menus use the compact choice panel and neutral menu rows. JUI
 draws the panel border in the client area and can align a menu to the

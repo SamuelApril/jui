@@ -212,6 +212,10 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
     closeChoice(); // Popup bindings never outlive their parent's declaration.
     if(horizontalDrag!=jui::none) {horizontalDrag=jui::none;if(GetCapture()==handle) ReleaseCapture();}
     if (dividerDrag != jui::none) {
+        // A declaration can replace the indexed node. Normal release or
+        // capture loss has already flushed the final requested extent.
+        KillTimer(handle, dividerLayoutTimer);
+        pendingDividerLayout = jui::none;
         const auto index = std::exchange(dividerDrag, jui::none);
         if (GetCapture() == handle) ReleaseCapture();
         dividerGesture(index, false);
@@ -711,6 +715,8 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
             try { self->command(self->state, uintptr_t(param)); } catch (...) {}
         return 0;
     case WM_NCDESTROY:
+        KillTimer(hwnd, dividerLayoutTimer);
+        self->pendingDividerLayout = jui::none;
         self->frameSchedule.cancel(hwnd);
         if (self->scene) self->scene->theme(nullptr); // The sheet goes with the styles.
         self->styles.reset();
@@ -795,7 +801,7 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
     case jui::FrameSchedule::message:
     case WM_TIMER:
         if (message == WM_TIMER && word == dividerLayoutTimer) {
-            self->flushDividerLayout();
+            self->flushDividerLayout(false);
             return 0;
         }
         if (self->frameSchedule.dispatch(hwnd, message, word))
