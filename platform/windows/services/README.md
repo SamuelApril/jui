@@ -31,7 +31,14 @@ timer retains one callback and its state. Cancel clears the callback, owner
 destruction detaches it, and explicit destroy releases its small handle.
 
 Dispatch.cpp supplies the message-only queue for native worker completions
-and its C++ owner-thread helpers. WorkQueue.cpp owns the lazy Windows worker
+and its C++ owner-thread helpers. Under sustained backlog, the dispatcher
+uses its existing timer for a continuation after eight posted deliveries,
+allowing the normal Win32 pump to service input and paint. Ready handle waits
+are delivered in readiness order and at most four consecutive waits precede
+a queued ordinary task when both kinds are pending. A continuation is still
+scheduled before client code to support nested message loops; callbacks are
+not preempted. If both wake mechanisms fail, delivery retains the existing
+synchronous fallback. WorkQueue.cpp owns the lazy Windows worker
 lane, bounded admission, pending job priority, dropping unstarted jobs and
 optional Windows background mode for low-priority lanes. TimerObject.cpp
 provides the C++ `jui::Timer` (one-shot or repeating, over `jui_win32_after`)

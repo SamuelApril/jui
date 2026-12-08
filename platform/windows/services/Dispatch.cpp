@@ -10,6 +10,11 @@ constexpr wchar_t windowClass[] = L"Jui.Dispatch";
 constexpr UINT dispatchMessage = WM_APP + 1;
 constexpr UINT_PTR dispatchTimer = 1;
 constexpr size_t capacity = 256;
+// Posted messages precede input, paint and timer messages in a normal pump.
+// Give those lower-priority messages an opportunity during sustained backlog.
+constexpr unsigned postedBurstLimit = 8;
+constexpr unsigned waitBurstLimit = 4;
+enum class Wake { none, posted, timer };
 struct Task {
     JuiDispatchTask run;
     void *state;
@@ -37,42 +42,86 @@ struct JuiDispatch {
     std::atomic_uint refs{1};
     std::mutex mutex;
     std::deque<Task> queue;
-    JuiHandleWait *readyWaits = nullptr;
+    JuiHandleWait *readyWaits = nullptr, *readyTail = nullptr;
     HWND window = nullptr;
-    bool scheduled = false;
+    Wake scheduled = Wake::none;
+    unsigned postedBurst = 0, waitBurst = 0;
 
     // The lock covers admission and wakeup, so close cannot recycle the
     // destination HWND while another thread is posting.
     bool wake() {
-        scheduled = PostMessageW(window, dispatchMessage, 0, 0) != 0 ||
-                    SetTimer(window, dispatchTimer, USER_TIMER_MINIMUM, nullptr) != 0;
-        return scheduled;
+        if (postedBurst >= postedBurstLimit &&
+            SetTimer(window, dispatchTimer, USER_TIMER_MINIMUM, nullptr)) {
+            scheduled = Wake::timer;
+            return true;
+        }
+        if (PostMessageW(window, dispatchMessage, 0, 0)) {
+            scheduled = Wake::posted;
+            return true;
+        }
+        if (SetTimer(window, dispatchTimer, USER_TIMER_MINIMUM, nullptr)) {
+            scheduled = Wake::timer;
+            return true;
+        }
+        scheduled = Wake::none;
+        return false;
     }
 
-    void receive() {
+    void receive(Wake received) {
+        bool first = true;
         for (;;) {
             Task task{};
             bool canYield;
             {
                 std::lock_guard<std::mutex> lock(mutex);
-                scheduled = false;
                 if (!window) return;
-                if (auto *wait = readyWaits) {
+                if (first) {
+                    // A leftover message of the other wake type is not ours.
+                    if (scheduled != received) return;
+                    if (received == Wake::timer) {
+                        KillTimer(window, dispatchTimer);
+                        postedBurst = 0;
+                    } else if (postedBurst < postedBurstLimit) {
+                        ++postedBurst;
+                    }
+                    scheduled = Wake::none;
+                    first = false;
+                } else if (scheduled != Wake::none) {
+                    // A producer or nested pump scheduled work while we ran
+                    // the fallback callback. Do not consume its wake here.
+                    return;
+                }
+                if (readyWaits && (queue.empty() || waitBurst < waitBurstLimit)) {
+                    auto *wait = readyWaits;
                     readyWaits = wait->next;
+                    if (!readyWaits) readyTail = nullptr;
                     wait->next = nullptr;
                     wait->armed = false;
                     task = {wait->callback, wait->context, nullptr};
+                    if (waitBurst < waitBurstLimit) ++waitBurst;
                 } else {
-                    if (queue.empty()) return;
+                    if (queue.empty()) {
+                        postedBurst = waitBurst = 0;
+                        return;
+                    }
                     task = queue.front();
                     queue.pop_front();
+                    waitBurst = 0;
                 }
                 // Publish the next wake before running user code. A callback
                 // can enter a nested dialog loop that also needs completions.
-                canYield = (queue.empty() && !readyWaits) || wake();
+                // An empty queue needs no continuation; the next producer
+                // will wake it in the usual way.
+                if (queue.empty() && !readyWaits) {
+                    postedBurst = waitBurst = 0;
+                    canYield = true;
+                } else {
+                    canYield = wake();
+                }
             }
             try { task.run(task.state); } catch (...) {}
             dispose(task);
+            // Only drain synchronously if neither wake mechanism succeeded.
             if (canYield) return;
         }
     }
@@ -82,10 +131,9 @@ struct JuiDispatch {
             const auto create = reinterpret_cast<const CREATESTRUCTW *>(param);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
         } else if (message == dispatchMessage || (message == WM_TIMER && word == dispatchTimer)) {
-            if (message == WM_TIMER) KillTimer(hwnd, dispatchTimer);
             auto *target = jui_dispatch_retain(reinterpret_cast<JuiDispatch *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)));
             if (target) {
-                try { target->receive(); } catch (...) {}
+                try { target->receive(message == WM_TIMER ? Wake::timer : Wake::posted); } catch (...) {}
                 jui_dispatch_release(target);
             }
             return 0;
@@ -102,9 +150,11 @@ void CALLBACK JuiHandleWait::ready(PTP_CALLBACK_INSTANCE, void *context, PTP_WAI
     if (!dispatch.window) return;
     // Each wait already owns a completion node. It can still publish when
     // the bounded worker task queue is full, without allocating on wakeup.
-    wait->next = dispatch.readyWaits;
-    dispatch.readyWaits = wait;
-    if (!dispatch.scheduled) dispatch.wake();
+    wait->next = nullptr;
+    if (dispatch.readyTail) dispatch.readyTail->next = wait;
+    else dispatch.readyWaits = wait;
+    dispatch.readyTail = wait;
+    if (dispatch.scheduled == Wake::none) dispatch.wake();
 }
 
 JgeStatus jui_win32_dispatch_create(JuiDispatch **out) {
@@ -147,7 +197,7 @@ void jui_dispatch_close(JuiDispatch *dispatch) {
         std::lock_guard<std::mutex> lock(dispatch->mutex);
         window = dispatch->window;
         dispatch->window = nullptr;
-        dispatch->scheduled = false;
+        dispatch->scheduled = Wake::none;
     }
     DestroyWindow(window);
     // Disposal can release other owned tasks. Each one runs outside the lock.
@@ -165,7 +215,7 @@ JgeStatus jui_dispatch_post(JuiDispatch *dispatch, JuiDispatchTask run, void *st
         if (!dispatch->window) return JGE_INVALID_ARGUMENT;
         if (dispatch->queue.size() >= capacity) return JGE_LIMIT;
         dispatch->queue.push_back({run, state, disposeTask});
-        if (dispatch->scheduled || dispatch->wake()) return JGE_OK;
+        if (dispatch->scheduled != Wake::none || dispatch->wake()) return JGE_OK;
         dispatch->queue.pop_back();
         return JGE_PLATFORM_ERROR;
     } catch (const std::bad_alloc &) { return JGE_OUT_OF_MEMORY; }
@@ -208,9 +258,16 @@ void jui_handle_wait_cancel(JuiHandleWait *wait) {
     // A wait that completed before cancellation may still be waiting for UI delivery.
     auto &dispatch = *wait->dispatch;
     std::lock_guard<std::mutex> lock(dispatch.mutex);
+    JuiHandleWait *previous = nullptr;
     auto **link = &dispatch.readyWaits;
-    while (*link && *link != wait) link = &(*link)->next;
-    if (*link) *link = wait->next;
+    while (*link && *link != wait) {
+        previous = *link;
+        link = &previous->next;
+    }
+    if (*link) {
+        *link = wait->next;
+        if (dispatch.readyTail == wait) dispatch.readyTail = previous;
+    }
     wait->next = nullptr;
     wait->armed = false;
 }
