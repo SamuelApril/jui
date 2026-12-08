@@ -63,6 +63,12 @@ Live nonzero client resizes update layout and child placement immediately.
 Scheduled paint reconciles the GPU target to the latest dimensions before
 recording. Initial allocation, empty-target suspension and restoration
 remain synchronous.
+A combined native show/resize arranges current geometry before re-delivering
+slots. A resize re-entering its own host during slot placement or resize
+notification is reconciled after that pass. The host allows one synchronous
+replay, then posts a continuation for further changes. Resize notifications
+are delivered after the current geometry settles. Ordinary child placement
+and resize stay synchronous; this is not a root-wide deferred layout pass.
 
 `Frame.cpp` holds presenter frames (`jui_win32_frame_*`), `jui_win32_reparent` and `jui_win32_window_icon`.
 

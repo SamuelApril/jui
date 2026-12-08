@@ -19,7 +19,7 @@ enum class Event : unsigned {
     request, coalesced, directWake, rootWake, delayedWake, retry,
     retryCoalesced, dxgiWake, timerRetry, dispatch, staleTicket,
     rootForward, rootYield, windowBusy, canvasBusy, windowResizeError,
-    canvasResizeError, windowPresentOk, canvasPresentOk, dividerMove, dividerChanged, nativePlacement, slotCallback, count
+    canvasResizeError, windowPresentOk, canvasPresentOk, dividerMove, dividerChanged, nativePlacement, slotCallback, geometryDeferred, geometryReplay, count
 };
 inline constexpr const char *phaseNames[] = {
     "refresh", "layout", "arrange", "slots", "window_resize", "window_paint",
@@ -31,7 +31,7 @@ inline constexpr const char *eventNames[] = {
     "request", "coalesced", "direct_wake", "root_enqueue", "delayed_wake", "retry",
     "retry_coalesced", "dxgi_wake", "timer_retry", "dispatch", "ignored_dispatch",
     "root_forward", "root_yield", "window_busy", "canvas_busy", "window_resize_error",
-    "canvas_resize_error", "window_present_ok", "canvas_present_ok", "divider_move", "divider_changed", "native_placement", "slot_callback"
+    "canvas_resize_error", "window_present_ok", "canvas_present_ok", "divider_move", "divider_changed", "native_placement", "slot_callback", "geometry_deferred", "geometry_replay"
 };
 static_assert(sizeof(phaseNames) / sizeof(*phaseNames) == unsigned(Phase::count));
 static_assert(sizeof(eventNames) / sizeof(*eventNames) == unsigned(Event::count));

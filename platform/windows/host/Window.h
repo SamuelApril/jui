@@ -126,6 +126,12 @@ struct JuiWindow {
     };
     std::vector<PlacedSlot> placedSlots;
     std::vector<PlacedSlot> slotScratch; // Reuse storage across layout passes.
+    // A slot callback may synchronously resize this host through native placement.
+    // Do not re-enter layout while the committed slot buffers are being delivered.
+    bool placingSlots = false, resizingClient = false;
+    bool resizePending = false, showSlotsPending = false, resizeNoticePending = false;
+    bool geometryWakePosted = false;
+    static constexpr UINT geometryWake = WM_APP + 0x94;
 
     ~JuiWindow();
     int open(const wchar_t *title, const JgeRect *region = nullptr) noexcept;
@@ -201,7 +207,8 @@ struct JuiWindow {
     void editChanged(JuiClick callback, uintptr_t tag = 0, bool valueChanged = true) noexcept;
     bool selectEditText() noexcept;
     bool syncTarget(uint32_t w, uint32_t h) noexcept;
-    void resize() noexcept;
+    void resize(bool showing = false) noexcept;
+    void resizeClient(bool showing) noexcept;
     void paint() noexcept;
     bool input(UINT message, WPARAM word, LPARAM param, LRESULT &result) noexcept;
     bool routeInput(const JuiInputEvent &event) noexcept;

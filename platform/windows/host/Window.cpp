@@ -434,6 +434,13 @@ void JuiWindow::placeSlots(bool showing) noexcept {
     jui::perf::Scope timing(jui::perf::Phase::slots);
     // The first show delivers the initial geometry once. Hidden forms can
     // update their layout without asking an inactive child to present.
+    if (placingSlots) {
+        if (showing) {
+            resizePending = true;
+            showSlotsPending = true;
+        }
+        return;
+    }
     if (!handle || inCallback || (!showing && !(GetWindowLongPtrW(handle, GWL_STYLE) & WS_VISIBLE))) return;
     // No slot can be placed or removed in a purely drawn view.
     if (view.slots.empty() && placedSlots.empty()) return;
@@ -468,6 +475,7 @@ void JuiWindow::placeSlots(bool showing) noexcept {
             if (old.window == item.window && old.place == item.place && old.tag == item.tag) return &old;
         return nullptr;
     };
+    placingSlots = true;
     inCallback = true; // Callbacks position windows; they cannot redeclare this view.
     for (const auto &old : stale) {
         bool kept = false;
@@ -525,6 +533,10 @@ void JuiWindow::placeSlots(bool showing) noexcept {
         }
     }
     inCallback = false;
+    placingSlots = false;
+    // A placement callback can resize its own host. Replay only after the
+    // slot iteration has ended; an enclosing resize owns its own replay.
+    if (resizePending && !resizingClient) resize();
 }
 
 void JuiWindow::redraw() noexcept {
@@ -586,16 +598,51 @@ bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
     return false;
 }
 
-void JuiWindow::resize() noexcept {
+void JuiWindow::resize(bool showing) noexcept {
+    resizePending = true;
+    showSlotsPending = showSlotsPending || showing;
+    if (placingSlots || resizingClient) {
+        jui::perf::event(jui::perf::Event::geometryDeferred);
+        return;
+    }
+    resizingClient = true;
+    // Normal resize remains synchronous. A callback-induced resize is
+    // reconciled against the latest HWND dimensions, not an intermediate
+    // WM_SIZE payload. Bound synchronous replay in case callbacks oscillate.
+    for (unsigned pass = 0; pass < 2 && resizePending && handle && surface && status == JUI_OK; ++pass) {
+        resizePending = false;
+        const bool show = std::exchange(showSlotsPending, false) &&
+            (GetWindowLongPtrW(handle, GWL_STYLE) & WS_VISIBLE);
+        if (pass) jui::perf::event(jui::perf::Event::geometryReplay);
+        resizeClient(show);
+        if (!resizePending && resizeNoticePending && handle && surface && status == JUI_OK) {
+            resizeNoticePending = false;
+            notify(JUI_WINDOW_RESIZED);
+        }
+    }
+    resizingClient = false;
+    if (!handle || !surface || status != JUI_OK) {
+        resizePending = showSlotsPending = resizeNoticePending = false;
+        return;
+    }
+    if (resizePending && !geometryWakePosted) {
+        geometryWakePosted = PostMessageW(handle, geometryWake, 0, 0) != FALSE;
+        if (!geometryWakePosted) InvalidateRect(handle, nullptr, FALSE);
+    }
+}
+
+void JuiWindow::resizeClient(bool showing) noexcept {
     jui::perf::Scope timing(jui::perf::Phase::windowResize);
     if (!surface || status != JUI_OK)
         return;
     RECT area{};
-    GetClientRect(handle, &area);
+    if (!GetClientRect(handle, &area)) return;
     const auto w = uint32_t(std::max(0L, area.right));
     const auto h = uint32_t(std::max(0L, area.bottom));
-    if (w == width && h == height && arrangedScale == scale)
+    if (w == width && h == height && arrangedScale == scale) {
+        if (showing) placeSlots(true);
         return;
+    }
     if (w != width || h != height) {
         prepared = false;
         targetRetryIssued = false;
@@ -620,10 +667,10 @@ void JuiWindow::resize() noexcept {
         }) : laidOut);
         if (status == JUI_OK) {
             arrangedScale = scale;
-            placeSlots();
+            placeSlots(showing);
             interaction();
             invalidate();
-            if (width && height) notify(JUI_WINDOW_RESIZED);
+            resizeNoticePending = width && height;
         }
     } catch (...) {
         status = JUI_PLATFORM_ERROR;
@@ -714,7 +761,14 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         if (self->command && word == self->commandTicket)
             try { self->command(self->state, uintptr_t(param)); } catch (...) {}
         return 0;
+    case geometryWake:
+        self->geometryWakePosted = false;
+        if (self->resizePending && !self->placingSlots && !self->resizingClient)
+            self->resize();
+        return 0;
     case WM_NCDESTROY:
+        self->geometryWakePosted = false;
+        self->resizePending = self->showSlotsPending = self->resizeNoticePending = false;
         KillTimer(hwnd, dividerLayoutTimer);
         self->pendingDividerLayout = jui::none;
         self->frameSchedule.cancel(hwnd);
@@ -762,6 +816,9 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         PAINTSTRUCT painting{};
         BeginPaint(hwnd, &painting);
         EndPaint(hwnd, &painting);
+        // Fallback if posting a bounded geometry replay failed.
+        if (self->resizePending && !self->geometryWakePosted && !self->placingSlots && !self->resizingClient)
+            self->resize();
         if (self->frameSchedule.resumePaint() || !self->frameSchedule.pending())
             self->paint();
         return 0;
@@ -791,12 +848,12 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
             self->frameSchedule.cancel(hwnd);
         break;
     case WM_WINDOWPOSCHANGED:
-        // A view shown again (ShowWindow or SetWindowPos) re-delivers every
-        // slot placement: windows its owner hid meanwhile must come back even
-        // though their rectangles did not change.
-        if (reinterpret_cast<const WINDOWPOS *>(param)->flags & SWP_SHOWWINDOW) {
-            self->placeSlots(true);
-        }
+        // A show and resize can arrive in one WINDOWPOS. Reconcile client
+        // geometry before re-delivering slots; DefWindowProc's subsequent
+        // WM_SIZE then sees the already arranged size. A pure show still
+        // re-delivers unchanged slots to restore child visibility.
+        if (reinterpret_cast<const WINDOWPOS *>(param)->flags & SWP_SHOWWINDOW)
+            self->resize(true);
         break;
     case jui::FrameSchedule::message:
     case WM_TIMER:
