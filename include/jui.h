@@ -1504,6 +1504,17 @@ int jui_win32_pointer_location(void *window, int32_t *x, int32_t *y);
 JgeStatus jui_canvas_view_fit(JuiCanvas *);
 JgeStatus jui_canvas_view_show(JuiCanvas *, bool visible);
 JgeStatus jui_canvas_view_request(JuiCanvas *);
+/* Optional content fences for managed (not external) canvases, owner thread only.
+   A successful request assigns a nonzero, increasing generation per canvas.
+   Hidden views retain the request until they can draw. Ignore the output on
+   failure. Requests may coalesce; a later generation supersedes earlier ones.
+   Publish the content before requesting its generation. */
+JgeStatus jui_canvas_view_request_generation(JuiCanvas *, uint64_t *generation);
+/* Last generation successfully submitted to Present, initially zero. Query
+   at entry to the existing successful presented callback; a value lower than
+   the requested generation does not complete that request. This is historical
+   (including across suspension), not a compositor/display visibility fence. */
+JgeStatus jui_canvas_view_presented_generation(const JuiCanvas *, uint64_t *generation);
 JgeStatus jui_canvas_view_post(JuiCanvas *, uint32_t message);
 JgeStatus jui_canvas_view_info(const JuiCanvas *, JuiCanvasInfo *);
 /* The face, glyphs and decoration rect are borrowed for the callback.

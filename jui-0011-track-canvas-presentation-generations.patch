@@ -1,0 +1,81 @@
+diff --git a/include/jui.h b/include/jui.h
+--- a/include/jui.h
++++ b/include/jui.h
+@@ -1422,6 +1422,17 @@
+ JgeStatus jui_canvas_view_fit(JuiCanvas *);
+ JgeStatus jui_canvas_view_show(JuiCanvas *, bool visible);
+ JgeStatus jui_canvas_view_request(JuiCanvas *);
++/* Optional content fences for managed (not external) canvases, owner thread only.
++   A successful request assigns a nonzero, increasing generation per canvas.
++   Hidden views retain the request until they can draw. Ignore the output on
++   failure. Requests may coalesce; a later generation supersedes earlier ones.
++   Publish the content before requesting its generation. */
++JgeStatus jui_canvas_view_request_generation(JuiCanvas *, uint64_t *generation);
++/* Last generation successfully submitted to Present, initially zero. Query
++   at entry to the existing successful presented callback; a value lower than
++   the requested generation does not complete that request. This is historical
++   (including across suspension), not a compositor/display visibility fence. */
++JgeStatus jui_canvas_view_presented_generation(const JuiCanvas *, uint64_t *generation);
+ JgeStatus jui_canvas_view_post(JuiCanvas *, uint32_t message);
+ JgeStatus jui_canvas_view_info(const JuiCanvas *, JuiCanvasInfo *);
+ /* The face, glyphs and decoration rect are borrowed for the callback.
+diff --git a/platform/windows/canvas/CanvasView.cpp b/platform/windows/canvas/CanvasView.cpp
+--- a/platform/windows/canvas/CanvasView.cpp
++++ b/platform/windows/canvas/CanvasView.cpp
+@@ -24,6 +24,7 @@
+     uint32_t width = 0, height = 0, targetWidth = 0, targetHeight = 0, capacity = initialQuads;
+     double scale = 1;
+     uint64_t frames = 0;
++    uint64_t requestedGeneration = 0, preparedGeneration = 0, presentedGeneration = 0;
+     JgeStatus status = JGE_OK;
+     bool shown = false, dirty = true, prepared = false, recording = false, discard = false, lcd = false;
+     // Resize failure can leave the recorded dimensions intact but no target.
+@@ -217,7 +218,11 @@
+             if (ready != JGE_OK) return ready;
+             dirty = false;
++            // Snapshot before client drawing: a reentrant request belongs to
++            // the next recording, even if this buffer is presented successfully.
++            const auto generation = requestedGeneration;
+             const auto recorded = record();
+             if (recorded != JGE_OK) { dirty = true; return recorded; }
++            preparedGeneration = generation;
+             prepared = true;
+         }
+         const auto result = jui_canvas_present(this);
+@@ -285,5 +290,6 @@
+         if (result != JGE_OK) { fail(result); return; }
+         ++frames;
++        presentedGeneration = preparedGeneration;
+         surfacePresented = true;
+         if (dirty && request() != JGE_OK) return;
+         if (host.presented) host.presented(host.state, true);
+@@ -338,6 +344,29 @@
+     return static_cast<CanvasView *>(canvas)->request();
+ }
+ 
++JgeStatus jui_canvas_view_request_generation(JuiCanvas *canvas, uint64_t *generation) {
++    if (!generation) return JGE_INVALID_ARGUMENT;
++    const auto status = viewStatus(canvas);
++    if (status != JGE_OK) return status;
++    auto &view = *static_cast<CanvasView *>(canvas);
++    if (view.host.external_frame) return JGE_UNSUPPORTED;
++    if (!view.hwnd) return JGE_INVALID_ARGUMENT;
++    if (view.requestedGeneration == UINT64_MAX) return JGE_LIMIT;
++    jui::CanvasDispatch lifetime(view);
++    // Assign before request(), which can synchronously report a failure.
++    *generation = ++view.requestedGeneration;
++    return view.request();
++}
++JgeStatus jui_canvas_view_presented_generation(const JuiCanvas *canvas, uint64_t *generation) {
++    if (!generation) return JGE_INVALID_ARGUMENT;
++    const auto status = viewStatus(canvas);
++    if (status != JGE_OK) return status;
++    const auto &view = *static_cast<const CanvasView *>(canvas);
++    if (view.host.external_frame) return JGE_UNSUPPORTED;
++    *generation = view.presentedGeneration;
++    return JGE_OK;
++}
++
+ JgeStatus jui_canvas_view_post(JuiCanvas *canvas, uint32_t message) {
+     const auto status = viewStatus(canvas);
+     if (status != JGE_OK) return status;
