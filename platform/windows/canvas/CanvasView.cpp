@@ -27,6 +27,9 @@ struct CanvasView final : JuiCanvas {
     uint64_t frames = 0;
     JgeStatus status = JGE_OK;
     bool shown = false, dirty = true, prepared = false, recording = false, discard = false, lcd = false;
+    // Resize failure can leave the recorded dimensions intact but no target.
+    bool targetValid = false, recoveringTarget = false;
+    bool targetRetryIssued = false, targetFailureReported = false;
     bool externallyPresented = false;
     // False until the current swapchain presents. Until then WM_ERASEBKGND
     // fills with the clear color, so a new or re-shown view never flashes
@@ -69,6 +72,8 @@ struct CanvasView final : JuiCanvas {
         releaseSurface();
         capacity = initialQuads;
         targetWidth = targetHeight = 0;
+        targetValid = recoveringTarget = false;
+        targetRetryIssued = targetFailureReported = false;
         discard = lcd = false;
     }
     void suspend() {
@@ -97,7 +102,7 @@ struct CanvasView final : JuiCanvas {
     }
     JgeStatus request() {
         dirty = true;
-        if (status != JGE_OK && status != JGE_OCCLUDED) return status;
+        if (!recoveringTarget && status != JGE_OK && status != JGE_OCCLUDED) return status;
         if (!shown || !hwnd || !width || !height || recording) return JGE_OK;
         const auto queued = schedule.request(hwnd, 0);
         if (queued != JGE_OK) fail(queued);
@@ -109,10 +114,18 @@ struct CanvasView final : JuiCanvas {
         const auto dpi = GetDpiForWindow(hwnd);
         const double nextScale = (dpi ? dpi : 96) / 96.;
         if (width == uint32_t(bounds.right) && height == uint32_t(bounds.bottom) && scale == nextScale) return;
+        if (width != uint32_t(bounds.right) || height != uint32_t(bounds.bottom))
+            targetRetryIssued = targetFailureReported = false;
         width = uint32_t(bounds.right);
         height = uint32_t(bounds.bottom);
         scale = nextScale;
-        if (!width || !height) suspend();
+        // Zero geometry drops the target. A later nonempty size may retry a
+        // previously recoverable resize even though its resources were retired.
+        if (!width || !height) {
+            const bool recover = recoveringTarget;
+            suspend();
+            if (recover && hwnd && !retired) status = JGE_OK;
+        }
         if (host.geometry) host.geometry(host.state, int32_t(std::lround(width / scale)),
             int32_t(std::lround(height / scale)), scale);
         if (hwnd) request();
@@ -183,13 +196,23 @@ struct CanvasView final : JuiCanvas {
         }
     }
     JgeStatus render() {
-        if (width != targetWidth || height != targetHeight) {
-            const auto resized = resizeSurface(width, height);
-            if (resized != JGE_OK) return resized;
-            targetWidth = width;
-            targetHeight = height;
+        if (!targetValid || width != targetWidth || height != targetHeight) {
             prepared = false;
             dirty = true;
+            targetValid = false;
+            recoveringTarget = false;
+            const auto resized = resizeSurface(width, height);
+            if (resized != JGE_OK) {
+                recoveringTarget = resized == JGE_NOT_READY || resized == JGE_OCCLUDED ||
+                    resized == JGE_LIMIT || resized == JGE_PLATFORM_ERROR;
+                return resized;
+            }
+            targetWidth = width;
+            targetHeight = height;
+            targetValid = true;
+            status = JGE_OK;
+            recoveringTarget = false;
+            targetRetryIssued = targetFailureReported = false;
         }
         // Damage received while Present was busy supersedes the retained
         // buffer. Keep the existing schedule and frame permit; record the
@@ -233,13 +256,40 @@ struct CanvasView final : JuiCanvas {
         catch (...) { result = JGE_PLATFORM_ERROR; }
         recording = false;
         if (discard) { dropResources(); if (shown && hwnd) request(); return; }
-        if (result == JGE_NOT_READY) {
-            const auto wake = schedule.retry(hwnd, surface);
+        if (recoveringTarget) {
+            status = result;
+            // An invalid target cannot supply a usable frame permit. Retry
+            // ordinary backpressure via the existing scheduler; give a generic
+            // platform error one delayed retry per requested size.
+            if (result == JGE_OCCLUDED || !shown || !hwnd ||
+                !IsWindowVisible(hwnd) || IsIconic(GetAncestor(hwnd, GA_ROOT))) return;
+            JgeStatus wake = JGE_OK;
+            if (result == JGE_NOT_READY) {
+                wake = schedule.retry(hwnd, nullptr);
+            } else if (result == JGE_PLATFORM_ERROR && !targetRetryIssued) {
+                targetRetryIssued = true;
+                wake = schedule.request(hwnd, 50);
+            } else if (!targetFailureReported) {
+                // Do not leave clients waiting indefinitely for a first frame.
+                // Future damage or geometry changes can still recover the view.
+                targetFailureReported = true;
+                if (host.presented) host.presented(host.state, false);
+                return;
+            }
             if (wake != JGE_OK) fail(wake);
             return;
         }
+        if (result == JGE_NOT_READY) {
+            const auto wake = schedule.retry(hwnd, surface);
+            if (wake == JGE_OCCLUDED) {
+                status = wake;
+                prepared = false;
+                dirty = true;
+            } else if (wake != JGE_OK) fail(wake);
+            return;
+        }
         status = result;
-        if (result == JGE_OCCLUDED) { dirty = true; return; }
+        if (result == JGE_OCCLUDED) { prepared = false; dirty = true; return; }
         if (result != JGE_OK) { fail(result); return; }
         ++frames;
         surfacePresented = true;
