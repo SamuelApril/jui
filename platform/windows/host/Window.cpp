@@ -28,6 +28,19 @@ constexpr wchar_t windowClass[] = L"Juicer.NativeUI";
 // A thread owns its JGE device and graphics pipeline. The last window on
 // that thread releases them, even in a host that repeatedly opens a preview.
 thread_local std::weak_ptr<jui::Graphics> sharedGraphics;
+
+// Never replace resources inside an object still borrowed by other scenes.
+// Affected windows migrate to the next healthy shared generation on demand.
+JgeStatus acquireGraphics(std::shared_ptr<jui::Graphics> &out) {
+    auto candidate = sharedGraphics.lock();
+    if (!candidate || jge_device_status(candidate->device) != JGE_OK) {
+        candidate = std::make_shared<jui::Graphics>();
+        if (const auto result = candidate->open(); result != JGE_OK) return result;
+        sharedGraphics = candidate;
+    }
+    out = std::move(candidate);
+    return JGE_OK;
+}
 thread_local HWND callbackWindow;
 
 class CallbackWindow {
@@ -112,13 +125,8 @@ void JuiWindow::fitOwnerOverlay() noexcept {
 int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
     try {
         caption = title;
-        graphics = sharedGraphics.lock();
-        if (!graphics) {
-            graphics = std::make_shared<jui::Graphics>();
-            if (const auto result = graphics->open(); result != JGE_OK)
-                return result == JGE_PLATFORM_ERROR ? JUI_GPU_UNAVAILABLE : windowStatus(result);
-            sharedGraphics = graphics;
-        }
+        if (const auto result = acquireGraphics(graphics); result != JGE_OK)
+            return result == JGE_PLATFORM_ERROR ? JUI_GPU_UNAVAILABLE : windowStatus(result);
         scene = std::make_unique<jui::Scene>(*graphics);
         // A system material needs a transparent surface from the start.
         transparent = overlayScrim.has_value() ||
@@ -554,10 +562,93 @@ void JuiWindow::redraw() noexcept {
     }
 }
 
+// Recovery is local to each host; peers keep their old device alive until
+// their own surfaces are retired. Keep input, declarations and slots intact.
+bool JuiWindow::queueDeviceRecovery() noexcept {
+    if (sharedGraphics.lock() == graphics) sharedGraphics.reset();
+    if (deviceRecoveryPending) return true;
+    if (deviceRecoveryIssued || !handle) return false;
+    deviceRecoveryIssued = true;
+    frameSchedule.cancel(handle);
+    prepared = false;
+    dirty = true;
+    targetValid = false;
+    deviceRecoveryPending = frameSchedule.request(handle, 50) == JGE_OK;
+    if (deviceRecoveryPending) {
+        jui::perf::event(jui::perf::Event::windowDeviceRecovery);
+        OutputDebugStringW(L"JUI: scheduling graphics device recovery.\n");
+    }
+    return deviceRecoveryPending;
+}
+
+void JuiWindow::restoreDevice() noexcept {
+    if (!deviceRecoveryPending || !handle || !width || !height ||
+        !IsWindowVisible(handle) || IsIconic(GetAncestor(handle, GA_ROOT))) return;
+    // A nested message loop must not replace the scene beneath a live callback.
+    if (inCallback || placingSlots || resizingClient) {
+        if (frameSchedule.request(handle, 50) != JGE_OK) {
+            deviceRecoveryPending = false;
+            status = JUI_PLATFORM_ERROR;
+        }
+        return;
+    }
+    deviceRecoveryPending = false;
+    JgeStatus result = JGE_PLATFORM_ERROR;
+    try {
+        std::shared_ptr<jui::Graphics> replacement;
+        result = acquireGraphics(replacement);
+        if (result == JGE_OK) {
+            auto rebuilt = std::make_unique<jui::Scene>(*replacement);
+            rebuilt->theme(styles ? styles->sheet : nullptr);
+            rebuilt->transparent(transparent);
+            rebuilt->clearWith(overlayScrim);
+            rebuilt->animations(jui::systemAnimations());
+            rebuilt->textPolicy(monitorText(handle));
+            // Rebuild device-dependent glyphs and geometry from the retained
+            // arranged tree. Do not call the screen or move child HWNDs.
+            inCallback = resizingClient = true;
+            result = rebuilt->arrange(view, width, height, scale, editState());
+            inCallback = resizingClient = false;
+            if (!handle) return;
+            if (result == JGE_OK) {
+                rebuilt->interact({hovered, mouseDown != none ? mouseDown : keyDown, visibleFocus()});
+                const JgeWin32SurfaceDesc desc{sizeof(desc), JGE_ABI_VERSION, handle, 0, 0,
+                    transparent ? uint32_t(JGE_WIN32_SURFACE_TRANSPARENT) : 0u};
+                JgeSurface *replacementSurface = nullptr;
+                result = jge_win32_surface_create(replacement->device, &desc, &replacementSurface);
+                if (result == JGE_OK) {
+                    frameSchedule.cancel(handle);
+                    // The replacement surface has no swap chain yet. Release
+                    // the old HWND chain before allocating the new buffers.
+                    jge_surface_destroy(surface);
+                    surface = replacementSurface;
+                    scene = std::move(rebuilt); // Retire before releasing its Graphics.
+                    graphics = std::move(replacement);
+                    targetWidth = targetHeight = 0;
+                    targetValid = targetRetryIssued = false;
+                    presented = prepared = false;
+                    dirty = true;
+                    invalidate();
+                    if (resizePending) resize();
+                    return;
+                }
+            }
+        }
+    } catch (...) {
+        inCallback = resizingClient = false;
+        result = JGE_PLATFORM_ERROR;
+    }
+    if (!handle) return;
+    status = windowStatus(result);
+    OutputDebugStringW(L"JUI: graphics device recovery failed.\n");
+    if (ownsLoop || topOwner) PostMessageW(handle, WM_CLOSE, 0, 0);
+}
+
 // A resize can drop the render target before DXGI reports an error. Keep
 // validity separate from dimensions, and never draw into that target until
 // JGE has successfully reconciled it again (even at the previous size).
 bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
+    if (deviceRecoveryPending) return false;
     frameSchedule.cancel(handle);
     prepared = false;
     dirty = true;
@@ -592,8 +683,7 @@ bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
         }
         return false;
     }
-    // Device loss and other terminal failures require a different recovery
-    // boundary; do not silently retry against an unusable device.
+    if (result == JGE_DEVICE_LOST && queueDeviceRecovery()) return false;
     status = windowStatus(result);
     return false;
 }
@@ -681,6 +771,7 @@ void JuiWindow::paint() noexcept {
     jui::perf::Scope timing(jui::perf::Phase::windowPaint);
     if (!surface || status != JUI_OK || !width || !height)
         return;
+    if (deviceRecoveryPending) { restoreDevice(); return; }
     // Layout and child placement are current; catch the GPU target up before
     // recording. Any buffer prepared for the previous size is obsolete.
     if ((!targetValid || width != targetWidth || height != targetHeight) && !syncTarget(width, height))
@@ -711,6 +802,7 @@ void JuiWindow::paint() noexcept {
         prepared = result == JGE_NOT_READY;
         if (result == JGE_OK) {
             presented = true;
+            deviceRecoveryIssued = false;
             jui::perf::event(jui::perf::Event::windowPresentOk);
         }
     }
@@ -725,6 +817,7 @@ void JuiWindow::paint() noexcept {
         prepared = false;
         dirty = true;
     } else if (result != JGE_OK) {
+        if (result == JGE_DEVICE_LOST && queueDeviceRecovery()) return;
         status = windowStatus(result);
         if (ownsLoop || topOwner)
             PostMessageW(handle, WM_CLOSE, 0, 0);

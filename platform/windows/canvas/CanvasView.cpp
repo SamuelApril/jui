@@ -32,6 +32,7 @@ struct CanvasView final : JuiCanvas {
     // Resize failure can leave the recorded dimensions intact but no target.
     bool targetValid = false, recoveringTarget = false;
     bool targetRetryIssued = false, targetFailureReported = false;
+    bool deviceRecoveryIssued = false, retiringDevice = false;
     bool externallyPresented = false;
     // False until the current swapchain presents. Until then WM_ERASEBKGND
     // fills with the clear color, so a new or re-shown view never flashes
@@ -88,7 +89,7 @@ struct CanvasView final : JuiCanvas {
         }
         // A draw callback may synchronously hide its owner. The borrowed
         // painter remains valid until the callback returns.
-        if (!recording) dropResources();
+        if (!recording && !retiringDevice) dropResources();
     }
     void detached() override {
         watchEnvironment(nullptr);
@@ -99,11 +100,32 @@ struct CanvasView final : JuiCanvas {
     }
     void fail(JgeStatus failure) {
         status = failure;
-        suspend();
+        if (failure == JGE_DEVICE_LOST && !host.external_frame &&
+            !deviceRecoveryIssued && !retiringDevice) {
+            // Retire client GPU resources before dropping the painter and
+            // surface. Canvas.cpp acquires a healthy shared device next time.
+            // A release callback can hide, destroy or request this view again.
+            deviceRecoveryIssued = retiringDevice = true;
+            suspend();
+            // Nested hide/detach must not drop the resources while release
+            // is still using them. This outer call owns final retirement.
+            dropResources();
+            retiringDevice = false;
+            if (!hwnd || retired) return;
+            status = JGE_OK;
+            if (!shown || !width || !height) return;
+            jui::perf::event(jui::perf::Event::canvasDeviceRecovery);
+            const auto wake = schedule.request(hwnd, 50);
+            if (wake == JGE_OK) return;
+            status = wake;
+        } else {
+            suspend();
+        }
         if (hwnd && host.presented) host.presented(host.state, false);
     }
     JgeStatus request() {
         dirty = true;
+        if (retiringDevice) return JGE_OK;
         if (!recoveringTarget && status != JGE_OK && status != JGE_OCCLUDED) return status;
         if (!shown || !hwnd || !width || !height || recording) return JGE_OK;
         const auto queued = schedule.request(hwnd, 0, !host.external_frame);
@@ -248,7 +270,7 @@ struct CanvasView final : JuiCanvas {
     }
     void drawFrame() {
         jui::perf::Scope timing(jui::perf::Phase::canvasFrame);
-        if (recording || !shown || !hwnd || !width || !height || !IsWindowVisible(hwnd)) return;
+        if (recording || retiringDevice || !shown || !hwnd || !width || !height || !IsWindowVisible(hwnd)) return;
         recording = true;
         if (host.external_frame) {
             dirty = false;
@@ -309,6 +331,7 @@ struct CanvasView final : JuiCanvas {
         if (result == JGE_OCCLUDED) { prepared = false; dirty = true; return; }
         if (result != JGE_OK) { fail(result); return; }
         ++frames;
+        deviceRecoveryIssued = false;
         jui::perf::event(jui::perf::Event::canvasPresentOk);
         presentedGeneration = preparedGeneration;
         surfacePresented = true;

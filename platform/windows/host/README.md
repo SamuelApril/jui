@@ -63,6 +63,12 @@ Live nonzero client resizes update layout and child placement immediately.
 Scheduled paint reconciles the GPU target to the latest dimensions before
 recording. Initial allocation, empty-target suspension and restoration
 remain synchronous.
+A device-loss result retires the affected host's renderer on the next
+eligible paint. Hosts acquire a healthy shared graphics generation without
+mutating a device still borrowed by siblings. The retained tree, focus and
+native child placement survive; the scene's animation and glyph caches
+are rebuilt. One automatic recovery is allowed before another successful
+presentation. Terminal failures remain visible through the host status.
 A combined native show/resize arranges current geometry before re-delivering
 slots. A resize re-entering its own host during slot placement or resize
 notification is reconciled after that pass. The host allows one synchronous

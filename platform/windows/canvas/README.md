@@ -18,4 +18,12 @@ device budget. A busy Present retries the prepared frame. The owner gets
 geometry and frame-result callbacks and can post tagged work to the window
 thread. [DXGI flip presentation](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-model) · [Public use](../../../../../../docs/jui/syntax.md#a-custom-drawing-view).
 
+A managed drawing view receiving JGE_DEVICE_LOST cancels its wake, releases
+client drawing resources and drops its painter and surface. It makes one
+automatic recovery attempt before another successful presentation, acquiring
+a healthy shared device on the next draw. The presented generation remains the
+last successful frame. A persistent failure still reports a failed frame.
+Raw canvases and external presenters own their device-dependent resources
+and retain responsibility for recovery.
+
 An external presenter uses the managed window and frame queue with its own surface.

@@ -56,6 +56,7 @@ struct JuiWindow {
     uint32_t targetWidth = 0, targetHeight = 0;
     // A failed resize can release the target even when its old size is retained.
     bool targetValid = true, targetRetryIssued = false;
+    bool deviceRecoveryPending = false, deviceRecoveryIssued = false;
     float arrangedScale = 0;
     jui::Index hovered = jui::none, focused = jui::none;
     JuiTooltip *tooltip = nullptr;
@@ -206,6 +207,8 @@ struct JuiWindow {
     int notify(uint32_t event) noexcept;
     void editChanged(JuiClick callback, uintptr_t tag = 0, bool valueChanged = true) noexcept;
     bool selectEditText() noexcept;
+    bool queueDeviceRecovery() noexcept;
+    void restoreDevice() noexcept;
     bool syncTarget(uint32_t w, uint32_t h) noexcept;
     void resize(bool showing = false) noexcept;
     void resizeClient(bool showing) noexcept;
