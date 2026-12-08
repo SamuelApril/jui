@@ -2,6 +2,7 @@
 // app-owned extent and lays the existing tree out again. Workspace dividers
 // consume the latest pointer extent at most once per frame.
 #include "host/Window.h"
+#include "frames/FramePerf.h"
 #include "layout/Layout.h"
 #include <algorithm>
 #include <cmath>
@@ -47,11 +48,13 @@ void JuiWindow::flushDividerLayout() noexcept {
     KillTimer(handle, dividerLayoutTimer);
     const auto index = std::exchange(pendingDividerLayout, jui::none);
     if (index == jui::none) return;
+    jui::perf::Scope timing(jui::perf::Phase::dividerLayout);
     relayout();
     accessibilityEvent(EVENT_OBJECT_LOCATIONCHANGE, index);
 }
 
 void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexcept {
+    jui::perf::event(jui::perf::Event::dividerMove);
     if (index >= view.nodes.size() || view.nodes[index].kind != jui::Kind::divider) return;
     const auto &node = view.nodes[index];
     const auto &divider = view.dividers[node.capacity];
@@ -66,6 +69,7 @@ void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexce
         if (*divider.extent == extent) return;
         *divider.extent = extent;
     }
+    jui::perf::event(jui::perf::Event::dividerChanged);
     const bool queued = pendingDividerLayout != jui::none;
     pendingDividerLayout = index;
     if (!batched || (!queued && !SetTimer(handle, dividerLayoutTimer, 16, nullptr)))

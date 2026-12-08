@@ -1,4 +1,5 @@
 #include "Canvas.h"
+#include "frames/FramePerf.h"
 #include <algorithm>
 #include <cmath>
 #include <commctrl.h>
@@ -110,6 +111,7 @@ struct CanvasView final : JuiCanvas {
         return queued;
     }
     void layout() {
+        jui::perf::Scope timing(jui::perf::Phase::canvasLayout);
         RECT bounds{};
         if (!GetClientRect(hwnd, &bounds)) return;
         const auto dpi = GetDpiForWindow(hwnd);
@@ -164,6 +166,7 @@ struct CanvasView final : JuiCanvas {
     }
 
     JgeStatus record() {
+        jui::perf::Scope timing(jui::perf::Phase::canvasRecord);
         if (!painter) {
             const JuiPainterDesc desc{sizeof(desc), JUI_ABI_VERSION, capacity, capacity / 2};
             const auto created = jui_painter_create(device.get(), &desc, &painter);
@@ -181,9 +184,13 @@ struct CanvasView final : JuiCanvas {
             const auto started = jui_painter_begin(painter, targetWidth, targetHeight);
             if (started != JGE_OK) return started;
             const JuiCanvasDraw draw{painter, device.get(), targetWidth, targetHeight, scale};
-            const auto result = host.draw(host.state, &draw);
+            const auto result = jui::perf::measure(jui::perf::Phase::clientDraw, [&] {
+                return host.draw(host.state, &draw);
+            });
             if (discard || !hwnd) return JGE_OCCLUDED;
-            if (result == JGE_OK) return jui_canvas_paint(this, painter, host.clear);
+            if (result == JGE_OK) return jui::perf::measure(jui::perf::Phase::canvasSubmit, [&] {
+                return jui_canvas_paint(this, painter, host.clear);
+            });
             if (result != JGE_LIMIT) return result;
             JuiPainterStats stats{sizeof(stats), JUI_ABI_VERSION};
             jui_painter_stats(painter, &stats);
@@ -202,8 +209,11 @@ struct CanvasView final : JuiCanvas {
             dirty = true;
             targetValid = false;
             recoveringTarget = false;
-            const auto resized = resizeSurface(width, height);
+            const auto resized = jui::perf::measure(jui::perf::Phase::canvasTarget, [&] {
+                return resizeSurface(width, height);
+            });
             if (resized != JGE_OK) {
+                jui::perf::event(jui::perf::Event::canvasResizeError);
                 recoveringTarget = resized == JGE_NOT_READY || resized == JGE_OCCLUDED ||
                     resized == JGE_LIMIT || resized == JGE_PLATFORM_ERROR;
                 return resized;
@@ -221,7 +231,7 @@ struct CanvasView final : JuiCanvas {
         if (dirty)
             prepared = false;
         if (!prepared) {
-            const auto ready = jui_canvas_ready(this);
+            const auto ready = jui::perf::measure(jui::perf::Phase::canvasReady, [&] { return jui_canvas_ready(this); });
             if (ready != JGE_OK) return ready;
             dirty = false;
             // Snapshot before client drawing: a reentrant request belongs to
@@ -232,11 +242,12 @@ struct CanvasView final : JuiCanvas {
             preparedGeneration = generation;
             prepared = true;
         }
-        const auto result = jui_canvas_present(this);
+        const auto result = jui::perf::measure(jui::perf::Phase::canvasPresent, [&] { return jui_canvas_present(this); });
         prepared = result == JGE_NOT_READY;
         return result;
     }
     void drawFrame() {
+        jui::perf::Scope timing(jui::perf::Phase::canvasFrame);
         if (recording || !shown || !hwnd || !width || !height || !IsWindowVisible(hwnd)) return;
         recording = true;
         if (host.external_frame) {
@@ -285,6 +296,7 @@ struct CanvasView final : JuiCanvas {
             return;
         }
         if (result == JGE_NOT_READY) {
+            jui::perf::event(jui::perf::Event::canvasBusy);
             const auto wake = schedule.retry(hwnd, surface);
             if (wake == JGE_OCCLUDED) {
                 status = wake;
@@ -297,6 +309,7 @@ struct CanvasView final : JuiCanvas {
         if (result == JGE_OCCLUDED) { prepared = false; dirty = true; return; }
         if (result != JGE_OK) { fail(result); return; }
         ++frames;
+        jui::perf::event(jui::perf::Event::canvasPresentOk);
         presentedGeneration = preparedGeneration;
         surfacePresented = true;
         if (dirty && request() != JGE_OK) return;

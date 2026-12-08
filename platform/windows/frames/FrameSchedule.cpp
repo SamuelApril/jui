@@ -1,4 +1,5 @@
 #include "FrameSchedule.h"
+#include "FramePerf.h"
 #include "backends/d3d11/FrameWait.h"
 #include <commctrl.h>
 #include <new>
@@ -64,6 +65,7 @@ LRESULT CALLBACK rootProcedure(HWND hwnd, UINT received, WPARAM word, LPARAM par
     if (received != rootMessage())
         return DefSubclassProc(hwnd, received, word, param);
     if (!batch->ticket || word != batch->ticket) return 0;
+    perf::Scope timing(perf::Phase::rootDispatch);
 
     // Detach the snapshot before calling clients. A draw may destroy the
     // root, reparent a sibling, or request another frame. Never access batch
@@ -78,6 +80,8 @@ LRESULT CALLBACK rootProcedure(HWND hwnd, UINT received, WPARAM word, LPARAM par
         const auto &wake = pending.wakes[i];
         if (!liveWake(wake)) continue;
         if (yield || GetAncestor(wake.window, GA_ROOT) != hwnd) {
+            perf::event(perf::Event::rootForward);
+            if (yield) perf::event(perf::Event::rootYield);
             forwardWake(wake);
             continue;
         }
@@ -141,14 +145,20 @@ JgeStatus FrameSchedule::timer(HWND window, uint32_t delay, Mode mode) noexcept 
 }
 
 JgeStatus FrameSchedule::request(HWND window, uint32_t delay, bool coalesceRoot) noexcept {
+    perf::event(perf::Event::request);
     if (!window)
         return JGE_INVALID_ARGUMENT;
     // New damage coalesces while DXGI owns the next wake. An immediate
     // caller can still advance an explicitly requested future callback.
-    if (pending() && (mode_ != Mode::delayed || delay))
+    if (pending() && (mode_ != Mode::delayed || delay)) {
+        perf::event(perf::Event::coalesced);
         return JGE_OK;
-    if (delay)
-        return timer(window, delay, Mode::delayed);
+    }
+    if (delay) {
+        const auto status = timer(window, delay, Mode::delayed);
+        if (status == JGE_OK) perf::event(perf::Event::delayedWake);
+        return status;
+    }
     const auto ticket = nextTicket();
     const bool grouped = coalesceRoot && queueRootWake(window, ticket);
     if (!grouped && !PostMessageW(window, message, ticket, 0))
@@ -157,14 +167,18 @@ JgeStatus FrameSchedule::request(HWND window, uint32_t delay, bool coalesceRoot)
         KillTimer(window, ticket_);
     ticket_ = ticket;
     mode_ = grouped ? Mode::rootPosted : Mode::posted;
+    perf::event(grouped ? perf::Event::rootWake : perf::Event::directWake);
     return JGE_OK;
 }
 
 JgeStatus FrameSchedule::retry(HWND window, JgeSurface *surface) noexcept {
+    perf::event(perf::Event::retry);
     if (!window)
         return JGE_INVALID_ARGUMENT;
-    if (pending())
+    if (pending()) {
+        perf::event(perf::Event::retryCoalesced);
         return JGE_OK;
+    }
     if (surface) {
         const auto ticket = nextTicket();
         const auto status = jge::d3d11::queueFrameWake(surface, window, message, ticket);
@@ -172,6 +186,7 @@ JgeStatus FrameSchedule::retry(HWND window, JgeSurface *surface) noexcept {
             waiting_ = surface;
             ticket_ = ticket;
             mode_ = Mode::frame;
+            perf::event(perf::Event::dxgiWake);
             return JGE_OK;
         }
         if (status != JGE_NOT_READY)
@@ -179,12 +194,16 @@ JgeStatus FrameSchedule::retry(HWND window, JgeSurface *surface) noexcept {
     }
     // An operation such as Present can be busy with a permit already held.
     // A fresh DXGI signal is then unavailable. Back off before trying again.
-    return timer(window, USER_TIMER_MINIMUM, Mode::retry);
+    const auto status = timer(window, USER_TIMER_MINIMUM, Mode::retry);
+    if (status == JGE_OK) perf::event(perf::Event::timerRetry);
+    return status;
 }
 
 bool FrameSchedule::dispatch(HWND window, UINT received, WPARAM ticket) noexcept {
-    if (ticket != ticket_ || !pending())
+    if (ticket != ticket_ || !pending()) {
+        perf::event(perf::Event::staleTicket);
         return false;
+    }
     if (mode_ == Mode::retry || mode_ == Mode::delayed) {
         if (received != WM_TIMER)
             return false;
@@ -193,6 +212,7 @@ bool FrameSchedule::dispatch(HWND window, UINT received, WPARAM ticket) noexcept
         return false;
     }
     clear();
+    perf::event(perf::Event::dispatch);
     return true;
 }
 

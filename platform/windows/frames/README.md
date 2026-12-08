@@ -14,3 +14,41 @@ Cancellation drops stale wakes and preserves a consumed permit for a
 retained swap chain.
 
 [Canvas and painter](../../../../../../docs/jui/painter-foundation.md)
+
+## Opt-in CPU timing diagnostics (Windows)
+
+Set `JUI_PERF_TRACE=1` in the application's environment **before launching**
+(the switch is read once per process/module). For example, from PowerShell:
+
+```powershell
+$env:JUI_PERF_TRACE = '1'
+# Launch the application from this shell, with a debugger or DebugView attached.
+```
+
+Capture `JUI_PERF` messages from the Windows debug output. On active UI
+threads, the instrumentation emits aggregate counts, total and maximum CPU
+wall-clock milliseconds, and the count of calls exceeding a 60 Hz frame
+budget, approximately once per second at the end of an outer measured scope.
+No timer or final-flush callback is installed, so an idle thread or short
+capture may not emit a final partial interval. Disable by removing the
+variable before restarting the application.
+
+The phases cover declarative layout/arrangement, slot placement, host resize,
+paint, target resize, recording and Present; managed canvas geometry, ready,
+client draw, submission and Present; divider layout and root wake dispatch.
+Scheduler counters distinguish requests, coalesced requests, direct and grouped
+child wake enqueues, delayed wakes, DXGI waits, timer retries, dispatched and
+ignored tickets, forwarded root work and successful presentations. Divider
+move/changed counts include keyboard updates. Native placement counts are
+planned placements (not successful Win32 calls). The ignored-dispatch count
+can include unrelated timer messages. A resize error count includes transient
+statuses such as NOT_READY. Canvas frame timing also includes external-frame
+callbacks, but those callbacks' internal GPU operations are not instrumented.
+
+These are per-thread aggregates across windows, not per-surface traces.
+Timings are inclusive: do not add nested phase totals together. They measure
+CPU elapsed time, not GPU execution, actual on-screen visibility or
+input-to-photon latency. Debug output can perturb timings; use it to identify
+candidate hotspots, then profile the uninstrumented build for final results.
+The disabled path has no clock reads, allocations, or debug output after the
+initial cached environment check. No public API or scheduler behavior changes.

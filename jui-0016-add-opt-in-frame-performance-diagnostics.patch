@@ -1,0 +1,590 @@
+diff --git a/platform/windows/canvas/CanvasView.cpp b/platform/windows/canvas/CanvasView.cpp
+index e5da700..94b8aab 100644
+--- a/platform/windows/canvas/CanvasView.cpp
++++ b/platform/windows/canvas/CanvasView.cpp
+@@ -1,4 +1,5 @@
+ #include "Canvas.h"
++#include "frames/FramePerf.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <commctrl.h>
+@@ -110,6 +111,7 @@ struct CanvasView final : JuiCanvas {
+         return queued;
+     }
+     void layout() {
++        jui::perf::Scope timing(jui::perf::Phase::canvasLayout);
+         RECT bounds{};
+         if (!GetClientRect(hwnd, &bounds)) return;
+         const auto dpi = GetDpiForWindow(hwnd);
+@@ -164,6 +166,7 @@ struct CanvasView final : JuiCanvas {
+     }
+ 
+     JgeStatus record() {
++        jui::perf::Scope timing(jui::perf::Phase::canvasRecord);
+         if (!painter) {
+             const JuiPainterDesc desc{sizeof(desc), JUI_ABI_VERSION, capacity, capacity / 2};
+             const auto created = jui_painter_create(device.get(), &desc, &painter);
+@@ -181,9 +184,13 @@ struct CanvasView final : JuiCanvas {
+             const auto started = jui_painter_begin(painter, targetWidth, targetHeight);
+             if (started != JGE_OK) return started;
+             const JuiCanvasDraw draw{painter, device.get(), targetWidth, targetHeight, scale};
+-            const auto result = host.draw(host.state, &draw);
++            const auto result = jui::perf::measure(jui::perf::Phase::clientDraw, [&] {
++                return host.draw(host.state, &draw);
++            });
+             if (discard || !hwnd) return JGE_OCCLUDED;
+-            if (result == JGE_OK) return jui_canvas_paint(this, painter, host.clear);
++            if (result == JGE_OK) return jui::perf::measure(jui::perf::Phase::canvasSubmit, [&] {
++                return jui_canvas_paint(this, painter, host.clear);
++            });
+             if (result != JGE_LIMIT) return result;
+             JuiPainterStats stats{sizeof(stats), JUI_ABI_VERSION};
+             jui_painter_stats(painter, &stats);
+@@ -202,8 +209,11 @@ struct CanvasView final : JuiCanvas {
+             dirty = true;
+             targetValid = false;
+             recoveringTarget = false;
+-            const auto resized = resizeSurface(width, height);
++            const auto resized = jui::perf::measure(jui::perf::Phase::canvasTarget, [&] {
++                return resizeSurface(width, height);
++            });
+             if (resized != JGE_OK) {
++                jui::perf::event(jui::perf::Event::canvasResizeError);
+                 recoveringTarget = resized == JGE_NOT_READY || resized == JGE_OCCLUDED ||
+                     resized == JGE_LIMIT || resized == JGE_PLATFORM_ERROR;
+                 return resized;
+@@ -221,7 +231,7 @@ struct CanvasView final : JuiCanvas {
+         if (dirty)
+             prepared = false;
+         if (!prepared) {
+-            const auto ready = jui_canvas_ready(this);
++            const auto ready = jui::perf::measure(jui::perf::Phase::canvasReady, [&] { return jui_canvas_ready(this); });
+             if (ready != JGE_OK) return ready;
+             dirty = false;
+             // Snapshot before client drawing: a reentrant request belongs to
+@@ -232,11 +242,12 @@ struct CanvasView final : JuiCanvas {
+             preparedGeneration = generation;
+             prepared = true;
+         }
+-        const auto result = jui_canvas_present(this);
++        const auto result = jui::perf::measure(jui::perf::Phase::canvasPresent, [&] { return jui_canvas_present(this); });
+         prepared = result == JGE_NOT_READY;
+         return result;
+     }
+     void drawFrame() {
++        jui::perf::Scope timing(jui::perf::Phase::canvasFrame);
+         if (recording || !shown || !hwnd || !width || !height || !IsWindowVisible(hwnd)) return;
+         recording = true;
+         if (host.external_frame) {
+@@ -285,6 +296,7 @@ struct CanvasView final : JuiCanvas {
+             return;
+         }
+         if (result == JGE_NOT_READY) {
++            jui::perf::event(jui::perf::Event::canvasBusy);
+             const auto wake = schedule.retry(hwnd, surface);
+             if (wake == JGE_OCCLUDED) {
+                 status = wake;
+@@ -297,6 +309,7 @@ struct CanvasView final : JuiCanvas {
+         if (result == JGE_OCCLUDED) { prepared = false; dirty = true; return; }
+         if (result != JGE_OK) { fail(result); return; }
+         ++frames;
++        jui::perf::event(jui::perf::Event::canvasPresentOk);
+         presentedGeneration = preparedGeneration;
+         surfacePresented = true;
+         if (dirty && request() != JGE_OK) return;
+diff --git a/platform/windows/controls/DividerInput.cpp b/platform/windows/controls/DividerInput.cpp
+index 4e6bab5..f22c334 100644
+--- a/platform/windows/controls/DividerInput.cpp
++++ b/platform/windows/controls/DividerInput.cpp
+@@ -2,6 +2,7 @@
+ // app-owned extent and lays the existing tree out again. Workspace dividers
+ // consume the latest pointer extent at most once per frame.
+ #include "host/Window.h"
++#include "frames/FramePerf.h"
+ #include "layout/Layout.h"
+ #include <algorithm>
+ #include <cmath>
+@@ -47,11 +48,13 @@ void JuiWindow::flushDividerLayout() noexcept {
+     KillTimer(handle, dividerLayoutTimer);
+     const auto index = std::exchange(pendingDividerLayout, jui::none);
+     if (index == jui::none) return;
++    jui::perf::Scope timing(jui::perf::Phase::dividerLayout);
+     relayout();
+     accessibilityEvent(EVENT_OBJECT_LOCATIONCHANGE, index);
+ }
+ 
+ void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexcept {
++    jui::perf::event(jui::perf::Event::dividerMove);
+     if (index >= view.nodes.size() || view.nodes[index].kind != jui::Kind::divider) return;
+     const auto &node = view.nodes[index];
+     const auto &divider = view.dividers[node.capacity];
+@@ -66,6 +69,7 @@ void JuiWindow::moveDivider(jui::Index index, float extent, bool batched) noexce
+         if (*divider.extent == extent) return;
+         *divider.extent = extent;
+     }
++    jui::perf::event(jui::perf::Event::dividerChanged);
+     const bool queued = pendingDividerLayout != jui::none;
+     pendingDividerLayout = index;
+     if (!batched || (!queued && !SetTimer(handle, dividerLayoutTimer, 16, nullptr)))
+diff --git a/platform/windows/frames/FramePerf.h b/platform/windows/frames/FramePerf.h
+new file mode 100644
+index 0000000..2edd3ac
+--- /dev/null
++++ b/platform/windows/frames/FramePerf.h
+@@ -0,0 +1,126 @@
++#pragma once
++
++#include <windows.h>
++#include <cstdint>
++#include <cstdio>
++
++namespace jui::perf {
++
++// Opt-in, owner-thread-only diagnostics. No allocations, locks, clock reads
++// or output in the disabled path after the first environment lookup.
++// Timings are inclusive (nested phases must not be added together).
++enum class Phase : unsigned {
++    refresh, layout, arrange, slots, windowResize, windowPaint,
++    windowTarget, windowRender, windowPresent,
++    canvasLayout, canvasFrame, canvasTarget, canvasReady, canvasRecord,
++    clientDraw, canvasSubmit, canvasPresent, rootDispatch, relayout, redraw, dividerLayout, count
++};
++enum class Event : unsigned {
++    request, coalesced, directWake, rootWake, delayedWake, retry,
++    retryCoalesced, dxgiWake, timerRetry, dispatch, staleTicket,
++    rootForward, rootYield, windowBusy, canvasBusy, windowResizeError,
++    canvasResizeError, windowPresentOk, canvasPresentOk, dividerMove, dividerChanged, nativePlacement, slotCallback, count
++};
++inline constexpr const char *phaseNames[] = {
++    "refresh", "layout", "arrange", "slots", "window_resize", "window_paint",
++    "window_target", "window_render", "window_present",
++    "canvas_layout", "canvas_frame", "canvas_target", "canvas_ready", "canvas_record",
++    "client_draw", "canvas_submit", "canvas_present", "root_dispatch", "relayout", "redraw", "divider_layout"
++};
++inline constexpr const char *eventNames[] = {
++    "request", "coalesced", "direct_wake", "root_enqueue", "delayed_wake", "retry",
++    "retry_coalesced", "dxgi_wake", "timer_retry", "dispatch", "ignored_dispatch",
++    "root_forward", "root_yield", "window_busy", "canvas_busy", "window_resize_error",
++    "canvas_resize_error", "window_present_ok", "canvas_present_ok", "divider_move", "divider_changed", "native_placement", "slot_callback"
++};
++static_assert(sizeof(phaseNames) / sizeof(*phaseNames) == unsigned(Phase::count));
++static_assert(sizeof(eventNames) / sizeof(*eventNames) == unsigned(Event::count));
++inline int64_t frequency() noexcept {
++    static const int64_t value = []() noexcept -> int64_t {
++        wchar_t flag[2]{};
++        LARGE_INTEGER rate{};
++        return GetEnvironmentVariableW(L"JUI_PERF_TRACE", flag, 2) == 1 && flag[0] == L'1' &&
++            QueryPerformanceFrequency(&rate) ? rate.QuadPart : 0;
++    }();
++    return value;
++}
++inline int64_t now() noexcept {
++    LARGE_INTEGER value{};
++    return QueryPerformanceCounter(&value) ? value.QuadPart : 0;
++}
++struct Timing {
++    uint64_t calls = 0, ticks = 0, maximum = 0, slow = 0;
++};
++struct Counters {
++    Timing timing[unsigned(Phase::count)]{};
++    uint64_t events[unsigned(Event::count)]{};
++    int64_t since = 0;
++    unsigned depth = 0;
++};
++inline Counters &counters() noexcept {
++    thread_local Counters value{};
++    return value;
++}
++inline void event(Event id) noexcept {
++    if (frequency()) ++counters().events[unsigned(id)];
++}
++inline void report(Counters &data, int64_t end, int64_t rate) noexcept {
++    if (end - data.since < rate) return;
++    // Snapshot/reset before output. Debugger I/O is deliberately outside
++    // measured phases, but can still perturb the application when enabled.
++    const auto snapshot = data;
++    data = {};
++    data.since = end;
++    char line[256];
++    const double ms = 1000. / double(rate);
++    const auto tid = static_cast<unsigned long>(GetCurrentThreadId());
++    for (unsigned i = 0; i < unsigned(Phase::count); ++i) {
++        const auto &t = snapshot.timing[i];
++        if (!t.calls) continue;
++        std::snprintf(line, sizeof(line),
++            "JUI_PERF thread=%lu phase=%s calls=%llu total_ms=%.3f max_ms=%.3f slow_60hz=%llu\n",
++            tid, phaseNames[i], static_cast<unsigned long long>(t.calls),
++            double(t.ticks) * ms, double(t.maximum) * ms, static_cast<unsigned long long>(t.slow));
++        OutputDebugStringA(line);
++    }
++    for (unsigned i = 0; i < unsigned(Event::count); ++i) {
++        if (!snapshot.events[i]) continue;
++        std::snprintf(line, sizeof(line), "JUI_PERF thread=%lu event=%s count=%llu\n",
++            tid, eventNames[i], static_cast<unsigned long long>(snapshot.events[i]));
++        OutputDebugStringA(line);
++    }
++}
++class Scope {
++    Phase phase_;
++    int64_t rate_ = frequency(), start_ = 0;
++public:
++    explicit Scope(Phase phase) noexcept : phase_(phase) {
++        if (!rate_) return;
++        start_ = now();
++        auto &data = counters();
++        if (!data.since) data.since = start_;
++        ++data.depth;
++    }
++    ~Scope() noexcept {
++        if (!rate_) return;
++        const auto end = now();
++        auto &data = counters();
++        if (start_ && end >= start_) {
++            const auto elapsed = uint64_t(end - start_);
++            auto &t = data.timing[unsigned(phase_)];
++            ++t.calls;
++            t.ticks += elapsed;
++            if (elapsed > t.maximum) t.maximum = elapsed;
++            if (double(elapsed) * 60. >= double(rate_)) ++t.slow;
++        }
++        if (!--data.depth && end && data.since) report(data, end, rate_);
++    }
++    Scope(const Scope &) = delete;
++    Scope &operator=(const Scope &) = delete;
++};
++template<class Work> decltype(auto) measure(Phase phase, Work &&work) {
++    Scope timing(phase);
++    return work();
++}
++
++}
+diff --git a/platform/windows/frames/FrameSchedule.cpp b/platform/windows/frames/FrameSchedule.cpp
+index 5a76c48..5d7ec44 100644
+--- a/platform/windows/frames/FrameSchedule.cpp
++++ b/platform/windows/frames/FrameSchedule.cpp
+@@ -1,4 +1,5 @@
+ #include "FrameSchedule.h"
++#include "FramePerf.h"
+ #include "backends/d3d11/FrameWait.h"
+ #include <commctrl.h>
+ #include <new>
+@@ -64,6 +65,7 @@ LRESULT CALLBACK rootProcedure(HWND hwnd, UINT received, WPARAM word, LPARAM par
+     if (received != rootMessage())
+         return DefSubclassProc(hwnd, received, word, param);
+     if (!batch->ticket || word != batch->ticket) return 0;
++    perf::Scope timing(perf::Phase::rootDispatch);
+ 
+     // Detach the snapshot before calling clients. A draw may destroy the
+     // root, reparent a sibling, or request another frame. Never access batch
+@@ -78,6 +80,8 @@ LRESULT CALLBACK rootProcedure(HWND hwnd, UINT received, WPARAM word, LPARAM par
+         const auto &wake = pending.wakes[i];
+         if (!liveWake(wake)) continue;
+         if (yield || GetAncestor(wake.window, GA_ROOT) != hwnd) {
++            perf::event(perf::Event::rootForward);
++            if (yield) perf::event(perf::Event::rootYield);
+             forwardWake(wake);
+             continue;
+         }
+@@ -141,14 +145,20 @@ JgeStatus FrameSchedule::timer(HWND window, uint32_t delay, Mode mode) noexcept
+ }
+ 
+ JgeStatus FrameSchedule::request(HWND window, uint32_t delay, bool coalesceRoot) noexcept {
++    perf::event(perf::Event::request);
+     if (!window)
+         return JGE_INVALID_ARGUMENT;
+     // New damage coalesces while DXGI owns the next wake. An immediate
+     // caller can still advance an explicitly requested future callback.
+-    if (pending() && (mode_ != Mode::delayed || delay))
++    if (pending() && (mode_ != Mode::delayed || delay)) {
++        perf::event(perf::Event::coalesced);
+         return JGE_OK;
+-    if (delay)
+-        return timer(window, delay, Mode::delayed);
++    }
++    if (delay) {
++        const auto status = timer(window, delay, Mode::delayed);
++        if (status == JGE_OK) perf::event(perf::Event::delayedWake);
++        return status;
++    }
+     const auto ticket = nextTicket();
+     const bool grouped = coalesceRoot && queueRootWake(window, ticket);
+     if (!grouped && !PostMessageW(window, message, ticket, 0))
+@@ -157,14 +167,18 @@ JgeStatus FrameSchedule::request(HWND window, uint32_t delay, bool coalesceRoot)
+         KillTimer(window, ticket_);
+     ticket_ = ticket;
+     mode_ = grouped ? Mode::rootPosted : Mode::posted;
++    perf::event(grouped ? perf::Event::rootWake : perf::Event::directWake);
+     return JGE_OK;
+ }
+ 
+ JgeStatus FrameSchedule::retry(HWND window, JgeSurface *surface) noexcept {
++    perf::event(perf::Event::retry);
+     if (!window)
+         return JGE_INVALID_ARGUMENT;
+-    if (pending())
++    if (pending()) {
++        perf::event(perf::Event::retryCoalesced);
+         return JGE_OK;
++    }
+     if (surface) {
+         const auto ticket = nextTicket();
+         const auto status = jge::d3d11::queueFrameWake(surface, window, message, ticket);
+@@ -172,6 +186,7 @@ JgeStatus FrameSchedule::retry(HWND window, JgeSurface *surface) noexcept {
+             waiting_ = surface;
+             ticket_ = ticket;
+             mode_ = Mode::frame;
++            perf::event(perf::Event::dxgiWake);
+             return JGE_OK;
+         }
+         if (status != JGE_NOT_READY)
+@@ -179,12 +194,16 @@ JgeStatus FrameSchedule::retry(HWND window, JgeSurface *surface) noexcept {
+     }
+     // An operation such as Present can be busy with a permit already held.
+     // A fresh DXGI signal is then unavailable. Back off before trying again.
+-    return timer(window, USER_TIMER_MINIMUM, Mode::retry);
++    const auto status = timer(window, USER_TIMER_MINIMUM, Mode::retry);
++    if (status == JGE_OK) perf::event(perf::Event::timerRetry);
++    return status;
+ }
+ 
+ bool FrameSchedule::dispatch(HWND window, UINT received, WPARAM ticket) noexcept {
+-    if (ticket != ticket_ || !pending())
++    if (ticket != ticket_ || !pending()) {
++        perf::event(perf::Event::staleTicket);
+         return false;
++    }
+     if (mode_ == Mode::retry || mode_ == Mode::delayed) {
+         if (received != WM_TIMER)
+             return false;
+@@ -193,6 +212,7 @@ bool FrameSchedule::dispatch(HWND window, UINT received, WPARAM ticket) noexcept
+         return false;
+     }
+     clear();
++    perf::event(perf::Event::dispatch);
+     return true;
+ }
+ 
+diff --git a/platform/windows/frames/README.md b/platform/windows/frames/README.md
+index d9d404e..07d031d 100644
+--- a/platform/windows/frames/README.md
++++ b/platform/windows/frames/README.md
+@@ -14,3 +14,41 @@ Cancellation drops stale wakes and preserves a consumed permit for a
+ retained swap chain.
+ 
+ [Canvas and painter](../../../../../../docs/jui/painter-foundation.md)
++
++## Opt-in CPU timing diagnostics (Windows)
++
++Set `JUI_PERF_TRACE=1` in the application's environment **before launching**
++(the switch is read once per process/module). For example, from PowerShell:
++
++```powershell
++$env:JUI_PERF_TRACE = '1'
++# Launch the application from this shell, with a debugger or DebugView attached.
++```
++
++Capture `JUI_PERF` messages from the Windows debug output. On active UI
++threads, the instrumentation emits aggregate counts, total and maximum CPU
++wall-clock milliseconds, and the count of calls exceeding a 60 Hz frame
++budget, approximately once per second at the end of an outer measured scope.
++No timer or final-flush callback is installed, so an idle thread or short
++capture may not emit a final partial interval. Disable by removing the
++variable before restarting the application.
++
++The phases cover declarative layout/arrangement, slot placement, host resize,
++paint, target resize, recording and Present; managed canvas geometry, ready,
++client draw, submission and Present; divider layout and root wake dispatch.
++Scheduler counters distinguish requests, coalesced requests, direct and grouped
++child wake enqueues, delayed wakes, DXGI waits, timer retries, dispatched and
++ignored tickets, forwarded root work and successful presentations. Divider
++move/changed counts include keyboard updates. Native placement counts are
++planned placements (not successful Win32 calls). The ignored-dispatch count
++can include unrelated timer messages. A resize error count includes transient
++statuses such as NOT_READY. Canvas frame timing also includes external-frame
++callbacks, but those callbacks' internal GPU operations are not instrumented.
++
++These are per-thread aggregates across windows, not per-surface traces.
++Timings are inclusive: do not add nested phase totals together. They measure
++CPU elapsed time, not GPU execution, actual on-screen visibility or
++input-to-photon latency. Debug output can perturb timings; use it to identify
++candidate hotspots, then profile the uninstrumented build for final results.
++The disabled path has no clock reads, allocations, or debug output after the
++initial cached environment check. No public API or scheduler behavior changes.
+diff --git a/platform/windows/host/Window.cpp b/platform/windows/host/Window.cpp
+index e62b312..f9df9a0 100644
+--- a/platform/windows/host/Window.cpp
++++ b/platform/windows/host/Window.cpp
+@@ -1,4 +1,5 @@
+ #include "Window.h"
++#include "frames/FramePerf.h"
+ #include "ChildPlacement.h"
+ #include "controls/ListAccessibility.h"
+ #include <jui_form_extras.h>
+@@ -201,6 +202,7 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
+ }
+ 
+ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
++    jui::perf::Scope timing(jui::perf::Phase::refresh);
+     if(redrawn) *redrawn=false;
+     if (inCallback)
+         return JUI_INVALID_VIEW;
+@@ -236,7 +238,9 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
+                 editing = nullptr;
+             auto size = preferred;
+             scene->textPolicy(monitorText(handle));
+-            if (const auto result = scene->layout(next, size, {float(width) / scale, float(height) / scale}, scale, true); result != JGE_OK)
++            if (const auto result = jui::perf::measure(jui::perf::Phase::layout, [&] {
++                return scene->layout(next, size, {float(width) / scale, float(height) / scale}, scale, true);
++            }); result != JGE_OK)
+                 return windowStatus(result);
+             preferred = size;
+         }
+@@ -270,11 +274,13 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
+             // its declaration. Resolve that geometry before the single arrange.
+             // A layout difference already placed the candidate above.
+             if (geometryChanged && change != jui::Change::layout) {
+-                const auto result = scene->layout(view, preferred,
+-                    {float(width) / scale, float(height) / scale}, scale, false);
++                const auto result = jui::perf::measure(jui::perf::Phase::layout, [&] { return scene->layout(view, preferred,
++                    {float(width) / scale, float(height) / scale}, scale, false); });
+                 if (result != JGE_OK) return status = windowStatus(result);
+             }
+-            if (const auto result = scene->arrange(view, width, height, scale, editState()); result != JGE_OK)
++            if (const auto result = jui::perf::measure(jui::perf::Phase::arrange, [&] {
++                return scene->arrange(view, width, height, scale, editState());
++            }); result != JGE_OK)
+                 return windowStatus(result);
+             interaction();
+             invalidate();
+@@ -398,10 +404,15 @@ void JuiWindow::dividerChanged(jui::Index index) noexcept {
+ }
+ 
+ void JuiWindow::relayout() noexcept {
++    jui::perf::Scope timing(jui::perf::Phase::relayout);
+     if (!scene || !surface || status != JUI_OK) return;
+     try {
+-        const auto laidOut = scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, false);
+-        status = windowStatus(laidOut == JGE_OK ? scene->arrange(view, width, height, scale, editState()) : laidOut);
++        const auto laidOut = jui::perf::measure(jui::perf::Phase::layout, [&] {
++            return scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, false);
++        });
++        status = windowStatus(laidOut == JGE_OK ? jui::perf::measure(jui::perf::Phase::arrange, [&] {
++            return scene->arrange(view, width, height, scale, editState());
++        }) : laidOut);
+         if (status != JUI_OK) return;
+         placeSlots();
+         interaction();
+@@ -416,6 +427,7 @@ void JuiWindow::relayout() noexcept {
+ // rectangles. Only changes reach Windows or the app; no allocation once the
+ // set of slots is stable.
+ void JuiWindow::placeSlots(bool showing) noexcept {
++    jui::perf::Scope timing(jui::perf::Phase::slots);
+     // The first show delivers the initial geometry once. Hidden forms can
+     // update their layout without asking an inactive child to present.
+     if (!handle || inCallback || (!showing && !(GetWindowLongPtrW(handle, GWL_STYLE) & WS_VISIBLE))) return;
+@@ -479,6 +491,7 @@ void JuiWindow::placeSlots(bool showing) noexcept {
+         if (jui::childPlacementNeeded(flags)) {
+             item.positionFlags = flags;
+             ++nativeCount;
++            jui::perf::event(jui::perf::Event::nativePlacement);
+         }
+     }
+     // Native siblings move together. Application callbacks can place nested
+@@ -503,6 +516,7 @@ void JuiWindow::placeSlots(bool showing) noexcept {
+         } else if (changed(item)) {
+             const JgeRect area{uint32_t(std::max(0L, a.left)), uint32_t(std::max(0L, a.top)),
+                                uint32_t(a.right - a.left), uint32_t(a.bottom - a.top)};
++            jui::perf::event(jui::perf::Event::slotCallback);
+             try { item.place(state, item.tag, area, hasExtent(a)); } catch (...) {}
+         }
+     }
+@@ -510,10 +524,13 @@ void JuiWindow::placeSlots(bool showing) noexcept {
+ }
+ 
+ void JuiWindow::redraw() noexcept {
++    jui::perf::Scope timing(jui::perf::Phase::redraw);
+     if (!scene || !surface || status != JUI_OK)
+         return;
+     try {
+-        status = windowStatus(scene->arrange(view, width, height, scale, editState()));
++        status = windowStatus(jui::perf::measure(jui::perf::Phase::arrange, [&] {
++            return scene->arrange(view, width, height, scale, editState());
++        }));
+         interaction();
+         invalidate();
+     } catch (...) {
+@@ -529,7 +546,10 @@ bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
+     prepared = false;
+     dirty = true;
+     targetValid = false;
+-    const auto result = jge_surface_resize(surface, w, h);
++    const auto result = jui::perf::measure(jui::perf::Phase::windowTarget, [&] {
++        return jge_surface_resize(surface, w, h);
++    });
++    if (result != JGE_OK) jui::perf::event(jui::perf::Event::windowResizeError);
+     if (result == JGE_OK) {
+         targetWidth = w;
+         targetHeight = h;
+@@ -563,6 +583,7 @@ bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
+ }
+ 
+ void JuiWindow::resize() noexcept {
++    jui::perf::Scope timing(jui::perf::Phase::windowResize);
+     if (!surface || status != JUI_OK)
+         return;
+     RECT area{};
+@@ -587,8 +608,12 @@ void JuiWindow::resize() noexcept {
+         // Keep them for ordinary resizes, but remeasure when DPI changes.
+         const bool remeasure = arrangedScale != scale;
+         scene->textPolicy(monitorText(handle));
+-        const auto laidOut = scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, remeasure);
+-        status = windowStatus(laidOut == JGE_OK ? scene->arrange(view, width, height, scale, editState()) : laidOut);
++        const auto laidOut = jui::perf::measure(jui::perf::Phase::layout, [&] {
++            return scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, remeasure);
++        });
++        status = windowStatus(laidOut == JGE_OK ? jui::perf::measure(jui::perf::Phase::arrange, [&] {
++            return scene->arrange(view, width, height, scale, editState());
++        }) : laidOut);
+         if (status == JUI_OK) {
+             arrangedScale = scale;
+             placeSlots();
+@@ -602,6 +627,7 @@ void JuiWindow::resize() noexcept {
+ }
+ 
+ void JuiWindow::paint() noexcept {
++    jui::perf::Scope timing(jui::perf::Phase::windowPaint);
+     if (!surface || status != JUI_OK || !width || !height)
+         return;
+     // Layout and child placement are current; catch the GPU target up before
+@@ -623,22 +649,26 @@ void JuiWindow::paint() noexcept {
+     // Retry a prepared buffer only while its scene is still current.
+     JgeStatus result = JGE_OK;
+     if (!prepared && dirty) {
+-        result = scene->render(surface);
++        result = jui::perf::measure(jui::perf::Phase::windowRender, [&] { return scene->render(surface); });
+         if (result == JGE_OK) {
+             prepared = true;
+             dirty = false;
+         }
+     }
+     if (prepared && result == JGE_OK) {
+-        result = jge_surface_present(surface);
++        result = jui::perf::measure(jui::perf::Phase::windowPresent, [&] { return jge_surface_present(surface); });
+         prepared = result == JGE_NOT_READY;
+-        if (result == JGE_OK) presented = true;
++        if (result == JGE_OK) {
++            presented = true;
++            jui::perf::event(jui::perf::Event::windowPresentOk);
++        }
+     }
+     if (result == JGE_OK && scene->moving())
+         dirty = true;
+-    if (result == JGE_NOT_READY)
++    if (result == JGE_NOT_READY) {
++        jui::perf::event(jui::perf::Event::windowBusy);
+         result = frameSchedule.retry(handle, surface);
+-    else if (result == JGE_OK && dirty)
++    } else if (result == JGE_OK && dirty)
+         frameSchedule.invalidate(handle);
+     if (result == JGE_OCCLUDED) {
+         prepared = false;

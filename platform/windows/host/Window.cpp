@@ -1,4 +1,5 @@
 #include "Window.h"
+#include "frames/FramePerf.h"
 #include "ChildPlacement.h"
 #include "controls/ListAccessibility.h"
 #include <jui_form_extras.h>
@@ -201,6 +202,7 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
 }
 
 int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
+    jui::perf::Scope timing(jui::perf::Phase::refresh);
     if(redrawn) *redrawn=false;
     if (inCallback)
         return JUI_INVALID_VIEW;
@@ -236,7 +238,9 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
                 editing = nullptr;
             auto size = preferred;
             scene->textPolicy(monitorText(handle));
-            if (const auto result = scene->layout(next, size, {float(width) / scale, float(height) / scale}, scale, true); result != JGE_OK)
+            if (const auto result = jui::perf::measure(jui::perf::Phase::layout, [&] {
+                return scene->layout(next, size, {float(width) / scale, float(height) / scale}, scale, true);
+            }); result != JGE_OK)
                 return windowStatus(result);
             preferred = size;
         }
@@ -270,11 +274,13 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
             // its declaration. Resolve that geometry before the single arrange.
             // A layout difference already placed the candidate above.
             if (geometryChanged && change != jui::Change::layout) {
-                const auto result = scene->layout(view, preferred,
-                    {float(width) / scale, float(height) / scale}, scale, false);
+                const auto result = jui::perf::measure(jui::perf::Phase::layout, [&] { return scene->layout(view, preferred,
+                    {float(width) / scale, float(height) / scale}, scale, false); });
                 if (result != JGE_OK) return status = windowStatus(result);
             }
-            if (const auto result = scene->arrange(view, width, height, scale, editState()); result != JGE_OK)
+            if (const auto result = jui::perf::measure(jui::perf::Phase::arrange, [&] {
+                return scene->arrange(view, width, height, scale, editState());
+            }); result != JGE_OK)
                 return windowStatus(result);
             interaction();
             invalidate();
@@ -398,10 +404,15 @@ void JuiWindow::dividerChanged(jui::Index index) noexcept {
 }
 
 void JuiWindow::relayout() noexcept {
+    jui::perf::Scope timing(jui::perf::Phase::relayout);
     if (!scene || !surface || status != JUI_OK) return;
     try {
-        const auto laidOut = scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, false);
-        status = windowStatus(laidOut == JGE_OK ? scene->arrange(view, width, height, scale, editState()) : laidOut);
+        const auto laidOut = jui::perf::measure(jui::perf::Phase::layout, [&] {
+            return scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, false);
+        });
+        status = windowStatus(laidOut == JGE_OK ? jui::perf::measure(jui::perf::Phase::arrange, [&] {
+            return scene->arrange(view, width, height, scale, editState());
+        }) : laidOut);
         if (status != JUI_OK) return;
         placeSlots();
         interaction();
@@ -416,6 +427,7 @@ void JuiWindow::relayout() noexcept {
 // rectangles. Only changes reach Windows or the app; no allocation once the
 // set of slots is stable.
 void JuiWindow::placeSlots(bool showing) noexcept {
+    jui::perf::Scope timing(jui::perf::Phase::slots);
     // The first show delivers the initial geometry once. Hidden forms can
     // update their layout without asking an inactive child to present.
     if (!handle || inCallback || (!showing && !(GetWindowLongPtrW(handle, GWL_STYLE) & WS_VISIBLE))) return;
@@ -479,6 +491,7 @@ void JuiWindow::placeSlots(bool showing) noexcept {
         if (jui::childPlacementNeeded(flags)) {
             item.positionFlags = flags;
             ++nativeCount;
+            jui::perf::event(jui::perf::Event::nativePlacement);
         }
     }
     // Native siblings move together. Application callbacks can place nested
@@ -503,6 +516,7 @@ void JuiWindow::placeSlots(bool showing) noexcept {
         } else if (changed(item)) {
             const JgeRect area{uint32_t(std::max(0L, a.left)), uint32_t(std::max(0L, a.top)),
                                uint32_t(a.right - a.left), uint32_t(a.bottom - a.top)};
+            jui::perf::event(jui::perf::Event::slotCallback);
             try { item.place(state, item.tag, area, hasExtent(a)); } catch (...) {}
         }
     }
@@ -510,10 +524,13 @@ void JuiWindow::placeSlots(bool showing) noexcept {
 }
 
 void JuiWindow::redraw() noexcept {
+    jui::perf::Scope timing(jui::perf::Phase::redraw);
     if (!scene || !surface || status != JUI_OK)
         return;
     try {
-        status = windowStatus(scene->arrange(view, width, height, scale, editState()));
+        status = windowStatus(jui::perf::measure(jui::perf::Phase::arrange, [&] {
+            return scene->arrange(view, width, height, scale, editState());
+        }));
         interaction();
         invalidate();
     } catch (...) {
@@ -529,7 +546,10 @@ bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
     prepared = false;
     dirty = true;
     targetValid = false;
-    const auto result = jge_surface_resize(surface, w, h);
+    const auto result = jui::perf::measure(jui::perf::Phase::windowTarget, [&] {
+        return jge_surface_resize(surface, w, h);
+    });
+    if (result != JGE_OK) jui::perf::event(jui::perf::Event::windowResizeError);
     if (result == JGE_OK) {
         targetWidth = w;
         targetHeight = h;
@@ -563,6 +583,7 @@ bool JuiWindow::syncTarget(uint32_t w, uint32_t h) noexcept {
 }
 
 void JuiWindow::resize() noexcept {
+    jui::perf::Scope timing(jui::perf::Phase::windowResize);
     if (!surface || status != JUI_OK)
         return;
     RECT area{};
@@ -587,8 +608,12 @@ void JuiWindow::resize() noexcept {
         // Keep them for ordinary resizes, but remeasure when DPI changes.
         const bool remeasure = arrangedScale != scale;
         scene->textPolicy(monitorText(handle));
-        const auto laidOut = scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, remeasure);
-        status = windowStatus(laidOut == JGE_OK ? scene->arrange(view, width, height, scale, editState()) : laidOut);
+        const auto laidOut = jui::perf::measure(jui::perf::Phase::layout, [&] {
+            return scene->layout(view, preferred, {float(width) / scale, float(height) / scale}, scale, remeasure);
+        });
+        status = windowStatus(laidOut == JGE_OK ? jui::perf::measure(jui::perf::Phase::arrange, [&] {
+            return scene->arrange(view, width, height, scale, editState());
+        }) : laidOut);
         if (status == JUI_OK) {
             arrangedScale = scale;
             placeSlots();
@@ -602,6 +627,7 @@ void JuiWindow::resize() noexcept {
 }
 
 void JuiWindow::paint() noexcept {
+    jui::perf::Scope timing(jui::perf::Phase::windowPaint);
     if (!surface || status != JUI_OK || !width || !height)
         return;
     // Layout and child placement are current; catch the GPU target up before
@@ -623,22 +649,26 @@ void JuiWindow::paint() noexcept {
     // Retry a prepared buffer only while its scene is still current.
     JgeStatus result = JGE_OK;
     if (!prepared && dirty) {
-        result = scene->render(surface);
+        result = jui::perf::measure(jui::perf::Phase::windowRender, [&] { return scene->render(surface); });
         if (result == JGE_OK) {
             prepared = true;
             dirty = false;
         }
     }
     if (prepared && result == JGE_OK) {
-        result = jge_surface_present(surface);
+        result = jui::perf::measure(jui::perf::Phase::windowPresent, [&] { return jge_surface_present(surface); });
         prepared = result == JGE_NOT_READY;
-        if (result == JGE_OK) presented = true;
+        if (result == JGE_OK) {
+            presented = true;
+            jui::perf::event(jui::perf::Event::windowPresentOk);
+        }
     }
     if (result == JGE_OK && scene->moving())
         dirty = true;
-    if (result == JGE_NOT_READY)
+    if (result == JGE_NOT_READY) {
+        jui::perf::event(jui::perf::Event::windowBusy);
         result = frameSchedule.retry(handle, surface);
-    else if (result == JGE_OK && dirty)
+    } else if (result == JGE_OK && dirty)
         frameSchedule.invalidate(handle);
     if (result == JGE_OCCLUDED) {
         prepared = false;
