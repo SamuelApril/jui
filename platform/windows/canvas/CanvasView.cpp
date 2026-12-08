@@ -105,7 +105,7 @@ struct CanvasView final : JuiCanvas {
         dirty = true;
         if (!recoveringTarget && status != JGE_OK && status != JGE_OCCLUDED) return status;
         if (!shown || !hwnd || !width || !height || recording) return JGE_OK;
-        const auto queued = schedule.request(hwnd, 0);
+        const auto queued = schedule.request(hwnd, 0, !host.external_frame);
         if (queued != JGE_OK) fail(queued);
         return queued;
     }
