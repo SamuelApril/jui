@@ -12,7 +12,7 @@ terminal placement, and document persistence belong to Workspace.
 
 The `--capture` startup flag writes a BMP through the native window capture
 service. Isolated startup uses `--settings <path>` and `--smoke-test`.
-[Startup flow](../app/bootstrap.md) · [Deployment checks](../WINDOWS-DEPLOYMENT-AUDIT.md)
+[Startup flow](../../JuicerDesktop/docs/app/bootstrap.md) · [Deployment checks](../../JuicerDesktop/docs/WINDOWS-DEPLOYMENT-AUDIT.md)
 
 The top-level shell reports interactive resize begin and end events on the
 same owner-thread callback as layout. The Workspace uses those events to

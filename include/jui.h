@@ -1,10 +1,66 @@
 #ifndef JUI_H
 #define JUI_H
 
+/* jui.h is JUI's single public header for C, C++ and HLSL.
+   C and C++ include <jui.h> and link the one static library, jui.lib.
+   HLSL region shaders include "jui.h" too; jge_dxbc_header defines
+   JUI_SHADER (DXC also defines __HLSL_VERSION), which selects only the
+   shader contract below and skips every C/C++ declaration. */
+#if defined(JUI_SHADER) || defined(__HLSL_VERSION)
+/* Input contract for JUI shader regions (jui_painter_region, jui::drawing::Shader).
+   A region's pixel shader runs after JUI's painter vertex stage, so its input
+   must be exactly this structure (same order and semantics). Example:
+
+     #include "jui.h"
+     cbuffer Region : register(b1) { float4 color; };   // per-region data
+     float4 fragmentMain(JuiRegionFragment f) : SV_Target {
+         return float4(color.rgb * f.uv.x, 1);          // premultiplied output
+     }
+
+   b0 carries JUI's pass data and must not be redeclared with other meaning. */
+struct JuiRegionFragment {
+    float4 position : SV_POSITION; /* Physical pixel center in the target. */
+    float2 uv : TEXCOORD0;         /* 0..1 across the region. */
+    float2 local : TEXCOORD1;      /* 0..1 across the region (same as uv). */
+    float4 top : COLOR0;           /* Unused by regions. */
+    float4 bottom : COLOR1;        /* Unused by regions. */
+    float4 shape : TEXCOORD2;      /* xy: half the region size in physical pixels. */
+    float kind : TEXCOORD3;        /* Unused by regions. */
+};
+/* Region size in physical pixels. */
+float2 juiRegionSize(JuiRegionFragment f) { return f.shape.xy * 2; }
+#else /* C and C++ */
+
 #include <stddef.h>
 #include <stdint.h>
 #ifndef __cplusplus
 #include <stdbool.h>
+#endif
+
+/* MSVC consumers link only jui.lib: the Windows SDK libraries JUI and its
+   GPU engine use are requested here. Define JUI_NO_AUTOLINK to list them
+   yourself (d2d1 d3d11 dxgi dcomp dwrite user32 gdi32 oleacc oleaut32 ole32
+   shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme). */
+#if defined(_MSC_VER) && !defined(JUI_NO_AUTOLINK)
+#pragma comment(lib, "d2d1.lib")
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "dcomp.lib")
+#pragma comment(lib, "dwrite.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "oleacc.lib")
+#pragma comment(lib, "oleaut32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "uuid.lib")
+#pragma comment(lib, "imm32.lib")
+#pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "uxtheme.lib")
 #endif
 
 #ifdef __cplusplus
@@ -1270,7 +1326,7 @@ JgeStatus jui_painter_quad(JuiPainter *painter, const JuiPaintQuad *quad);
 /* Shader regions: a rectangle filled by the application's own pixel shader,
    drawn in order with every other painter operation on the same canvas, so
    views never need a separate GPU path. The shader runs after JUI's painter
-   vertex stage; declare its input with include/jui_region.hlsli
+   vertex stage; declare its input by including jui.h from HLSL (JuiRegionFragment)
    (JuiRegionFragment: uv and local run 0..1 across the region, size.xy is
    the region's size in physical pixels). Region data is bound at b1
    (cbuffer ... : register(b1)); b0 holds JUI's pass data. Output
@@ -1813,6 +1869,20 @@ JgeStatus jui_shell_artwork_images(JuiShell *shell, const JuiShellImage *images,
                                   uint32_t count, float gap);
 /* Modal bridges disable both nonclient commands and the caption controls. */
 JgeStatus jui_shell_enable(JuiShell *shell, int enabled);
+
+/* Form, hover, table and tree extras. */
+/* Override the empty-field hint while preserving the input's accessible label. */
+void jui_placeholder(const char *text);
+/* Focused control or virtual row bounds in client DIPs for modeless popovers. */
+bool jui_win32_focus_bounds(JuiWindow *, JgeRect *);
+/* Nonactivating multiline help tinted with the application's hover-card roles. */
+void jui_tooltip_card(const char *text);
+/* Optional JuiTableCell flag. Fit a label with an ellipsis and show its full
+   text on hover. Set it only for labels that exceed the column's content width. */
+enum { JUI_TABLE_ELLIPSIS = 4 };
+/* Optional row flag and action for JuiTreeModel. F2 and a label double-click
+   request editing. Branch disclosure and arrow navigation keep their actions. */
+enum { JUI_TREE_EDITABLE = 8, JUI_TREE_EDIT = 8 };
 
 #ifdef __cplusplus
 } /* extern "C" */
@@ -3047,6 +3117,58 @@ private:
     JuiWindow *window_ = nullptr;
     JuiInputPort *input_ = nullptr;
 };
+// A searchable command palette (Ctrl+K style): a text field over a list of
+// commands that narrows as you type. Matching is case-insensitive and fuzzy
+// (the typed letters in order; consecutive letters and word starts rank
+// higher, then the caller's order). Up/Down move, Enter runs, Escape closes.
+// The popup sits centred near the top of the anchor's top-level window.
+// Commands run through Dispatch after the popup has closed and focus is back,
+// like jui::CommandMenu.
+class CommandPalette final {
+public:
+    using Action = std::function<void()>;
+    using Dispatch = std::function<void(Action)>;
+    struct Item {
+        std::string label;  // what is searched and shown
+        std::string detail; // shown dimmed after the label: a shortcut or group
+        Action run;
+        bool enabled = true;
+    };
+    static std::shared_ptr<CommandPalette> open(void *anchor, const char *title, std::vector<Item>, Dispatch,
+                                                Action closed = {}, uint32_t width = 560);
+    ~CommandPalette();
+    CommandPalette(const CommandPalette &) = delete;
+    CommandPalette &operator=(const CommandPalette &) = delete;
+    void close();
+    void dismiss();
+    // The visible (filtered) rows, for automation and tests.
+    size_t count() const { return matches_.size(); }
+    const Item *item(uint32_t row) const;
+    void filter(std::string_view query);
+    void choose(uint32_t row);
+    // Fuzzy score of query against text; negative when it does not match.
+    static int score(std::string_view query, std::string_view text);
+private:
+    CommandPalette(std::vector<Item>, Dispatch, Action);
+    bool show(void *anchor, const char *title, uint32_t width);
+    void finish();
+    static void view();
+    static int row(void *, uint32_t, JuiListRow *);
+    static void action(void *, uint32_t, uint32_t);
+    static bool key(void *, JuiInputPort *, const JuiInputEvent *);
+    static int event(void *, uint32_t);
+    std::vector<Item> items_;
+    std::vector<uint32_t> matches_;
+    std::string rowText_;
+    Dispatch afterClose_;
+    Action command_, closed_;
+    char query_[256]{};
+    uint32_t selected_ = 0;
+    float scroll_ = 0;
+    uint64_t revision_ = 0;
+    JuiWindow *window_ = nullptr;
+    JuiInputPort *input_ = nullptr;
+};
 
 inline void tabs(const char *label, const JuiTabItem *items, uint32_t count,
                  uint32_t &selected, const JuiTabsOptions *options = nullptr) {
@@ -3377,4 +3499,5 @@ private:
 } // namespace fonts
 } // namespace jui
 #endif
-#endif
+#endif /* JUI_SHADER */
+#endif /* JUI_H */

@@ -1,6 +1,6 @@
 // jui::CommandPalette matching: fuzzy, case-insensitive, word starts and
 // consecutive letters rank higher, non-matches are negative.
-#include <jui_command_palette.h>
+#include <jui.h>
 #include <cstdio>
 #include <cstdlib>
 

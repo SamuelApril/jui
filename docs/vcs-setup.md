@@ -7,4 +7,4 @@ other Version Control pages. Focus and labeling belong to JUI.
 
 Test setup use with a disposable project. Check the displayed action,
 confirmation, and repository result separately.
-[Version Control](../version-control/README.md)
+[Version Control](../../JuicerDesktop/docs/version-control/README.md)

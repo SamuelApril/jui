@@ -1,17 +1,22 @@
 # Application API
 
+`jui.h` is JUI's only public header. With `jui.lib` and `docs/sdk.md` it is
+the whole SDK; the former extra headers (command palette, form extras, hover
+help, table labels, tree edit, region shader contract) now live inside it.
+Defining `JUI_SHADER` selects the HLSL region contract for shaders.
+
 `jui.h` declares the C ABI for
 windows, controls, styles, text, the painter and JGE graphics.
 C and C++ applications use the same header. View declarations copy their
 UTF-8 labels. JUI reads color strings during the call. Application state is
 borrowed on the window thread.
-`jui_tree_edit.h` supplies the optional row flag and edit action for trees
+`JUI_TREE_EDITABLE`/`JUI_TREE_EDIT` supply the optional row flag and edit action for trees
 that use F2 or a label double-click to open an editor.
 `jui_parse_color` uses the same CSS hexadecimal rules as JSS and writes a
 packed RRGGBBAA value.
 
-[Window and control reference](../../../../docs/jui/current-syntax.md) ·
-[Container syntax](../../../../docs/jui/syntax.md).
+[Window and control reference](../docs/current-syntax.md) ·
+[Container syntax](../docs/syntax.md).
 
 The synchronous painter has fixed capacities, physical-pixel affine
 geometry, rectangular clipping, premultiplied
@@ -28,7 +33,7 @@ handles failure.
 
 The same header declares JSS class/ID/file bindings, an immutable parsed-sheet
 handle, explicit release, owner-thread publication and diagnostics/stats. Parsing
-may run on a worker; publishing may not. See [JSS](../../../../docs/jui/stylesheets.md).
+may run on a worker; publishing may not. See [JSS](../docs/stylesheets.md).
 
 The managed canvas API borrows the draw context during each scene. Its
 device, surface and painter are acquired on demand. C++ callers may use
@@ -48,7 +53,7 @@ and supply their depth, parent and disclosure state.
 The C++ interfaces also expose `jui::text::isIdentifier`, `jui::Time`,
 `jui::Url`, `jui::Library`, `jui::filesystem::FileLock` and
 `jui::filesystem::mimeType`.
-[Data and system services](../../../../docs/jui/current-syntax.md#text-dates-urls-and-system-services)
+[Data and system services](../docs/current-syntax.md#text-dates-urls-and-system-services)
 
 The Win32 page API exposes jui_win32_lower for placing a mounted child behind its native siblings, and jui_win32_move_page / jui_win32_raise_page for host-positioned overlapping children such as cards on a canvas.
 `jui::drawing::Paint::zoom` composes a camera mapping onto a painter; save/restore keep it with the clip.
@@ -73,5 +78,5 @@ Virtual tree models can opt into layer-style reordering through their trailing
 callback. The host supplies before, inside, and after slots and draws an
 insertion indicator for destinations the callback accepts.
 
-jui_table_labels.h lets table models opt overflowing cells into native
+`JUI_TABLE_ELLIPSIS` lets table models opt overflowing cells into native
 ellipsis and an unabridged hover tooltip.

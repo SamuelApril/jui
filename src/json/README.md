@@ -6,4 +6,4 @@ token spans. It allocates no field tree or decoded strings. The writer keeps a
 fixed container stack and streams counted bytes within the caller's limit.
 The UTF-8 checker is shared by both directions.
 
-[Reader and writer reference](../../../../../docs/jui/current-syntax.md#json-for-file-formats-and-protocols).
+[Reader and writer reference](../../docs/current-syntax.md#json-for-file-formats-and-protocols).

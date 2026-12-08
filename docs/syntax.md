@@ -167,4 +167,4 @@ the frame no longer references it. Request a redraw with
 `jui_canvas_view_fit` or place the child in a physical client region.
 Destroy the retained handle even after the parent closes. A C++ caller may
 use `jui::drawing::Paint` and `jui::drawing::Text` from the same header.
-[Canvas lifetime](<../../src/frameworks/Juicer Native UI/platform/windows/canvas/README.md>).
+[Canvas lifetime](<../platform/windows/canvas/README.md>).

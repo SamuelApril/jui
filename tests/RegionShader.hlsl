@@ -1,5 +1,5 @@
 // Test shader for jui_painter_region: per-region color at b1, size check.
-#include "../include/jui_region.hlsli"
+#include "jui.h"
 cbuffer Region : register(b1) {
     float4 color;    // Premultiplied fill.
     float4 expected; // xy: region size in physical pixels.

@@ -1,70 +1,163 @@
-# JUI repository and SDK
+# JUI SDK
 
-JUI lives in the Juicer checkout as an independently built framework under
-`src/frameworks/Juicer Native UI`. JUI and its JGE rendering can be built
-from a single revision. A public SDK and an independent release cadence are
-design milestones. [Framework CMake entry point](
-<../../src/frameworks/Juicer Native UI/CMakeLists.txt>).
+JUI (Juicer Native UI) is a native Windows UI framework for C and C++. It
+ships as **one library and one header**:
 
-## Build ownership
-
-JUI owns its CMake entry point, include root, tests, examples and the JGE source. The Win32
-host uses the Windows SDK and owns the calculator's event loop. JUI and JGE
-link into the calculator executable.
-
-| Consumer | Build path |
+| File | Purpose |
 | --- | --- |
-| Standalone source build | Configure the JUI directory, include `<jui.h>`, and link `JUI::NativeUI`. |
-| Parent CMake project | Add the JUI directory and use the same header and target for controls, painter, shell and JGE graphics. |
-| Future installed SDK | Load the installed package with `find_package(JUI CONFIG REQUIRED)` and link its exported target. |
+| `lib/jui.lib` | Static library: windows, controls, layout, JSS styles, text, painter, input, services and the Juicer GPU Engine (JGE, Direct3D 11). |
+| `include/jui.h` | The only public header, for C, C++ and HLSL region shaders. |
+| `doc/jui.md` | This reference. |
 
-The calculator is the first standalone consumer. JUI's install exports and
-IDE integration remain future work.
-[JGE CMake entry point](<../../src/frameworks/Juicer Native UI/Juicer GPU Engine/CMakeLists.txt>).
-[CMake exporting and importing targets](https://cmake.org/cmake/help/v3.24/guide/importing-exporting/index.html).
+The repository is the authoritative source; JuicerDesktop consumes it from
+outside its own tree.
 
-## Modules and binaries
+## Use it
 
-Layout, controls, text, scene composition, and host integration live in
-separate implementation files in one static archive. The header declares the
-C API and allocates nothing. Callers pull in referenced objects through
-ordinary static linkage. An external SDK can use that same
-implementation to produce a shared library with C exports, such as
-`jui.dll` on Windows, an import library and public headers. Split out a
-shared library when its feature is independently deployed or truly optional.
+```c
+#include <jui.h>
+```
 
-Use one JUI runtime per host and share a JGE device where clients belong to
-the same device and submission domain. If in-process plugins need JUI, give
-them the host's interface and handles, or have the host and plugins load the
-same SDK library. Standalone applications and preview processes own their
-own runtime instances.
+Link `jui.lib`. With MSVC, `jui.h` also requests the Windows SDK libraries JUI
+needs (`d2d1 d3d11 dxgi dcomp dwrite user32 gdi32 oleacc oleaut32 ole32
+shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme`)
+through `#pragma comment(lib, ...)`. Define `JUI_NO_AUTOLINK` before the
+include to list them yourself. Other toolchains link them explicitly.
 
-C++ wrappers can use the same C entry points. They share the lifetime rules
-of the handles they own or borrow.
+```powershell
+cl /std:c++17 /MT /EHsc app.cpp /I <sdk>\include /link /LIBPATH:<sdk>\lib jui.lib
+cl /std:c11 /MT app.c /I <sdk>\include /link /LIBPATH:<sdk>\lib jui.lib
+```
 
-## One C ABI
+- **Runtime:** the packaged `jui.lib` is a Release x64 build against the
+  static MSVC runtime (`/MT`). An application that uses `/MD` builds JUI from
+  source in its own CMake tree (below), so library and application agree.
+- **Language:** the C declarations need only `<stddef.h>`, `<stdint.h>` and,
+  in C, `<stdbool.h>`. The C++ section (namespaces `jui` and `jui::drawing`)
+  is visible to C++17 and newer.
+- **Platform:** Windows 10 or newer with a Direct3D 11 device. Windows report
+  `JUI_GPU_UNAVAILABLE` when no device can be created; `JgeDeviceDesc.adapter`
+  selects hardware, software (WARP) or automatic (hardware first).
+- **Initialization:** including the header does nothing at run time. Windows,
+  GPU devices, timers and file watchers exist only after their own calls.
 
-Expose C-linkage functions, opaque handles for objects with a lifetime,
-simple parameters, and typed callbacks with per-instance context. Use UTF-8
-at the public boundary. Specify the calling convention, struct sizes and
-versions, which thread owns each handle, and how long borrowed data stays
-valid. Return status values for errors. The library releases allocations it
-owns, or writes into caller-provided storage. C++ exceptions and private
-class layouts stay inside the library.
-[C exports on Windows](https://learn.microsoft.com/en-us/cpp/build/exporting-c-functions-for-use-in-c-or-cpp-language-executables?view=msvc-170) ·
-[Allocator ownership across DLLs](https://learn.microsoft.com/en-us/cpp/c-runtime-library/potential-errors-passing-crt-objects-across-dll-boundaries?view=msvc-170).
+A complete program:
 
-| Language | How it uses JUI |
+```c
+#include <jui.h>
+#include <stdio.h>
+
+static int count;
+static char label[32];
+static void increment(void) { ++count; }
+
+static void screen(void) {
+    snprintf(label, sizeof label, "%d", count);
+    jui_title("Counter");
+    jui_value(label);
+    jui_button("Add one", increment);
+}
+
+int main(void) { return jui_run("Counter", screen); }
+```
+
+The screen function declares the view; JUI calls it again after an action
+and keeps native state (focus, scroll, selection) across declarations.
+
+### Region shaders
+
+HLSL pixel shaders drawn with `jui_painter_region` or `jui::drawing::Shader`
+include the same header:
+
+```hlsl
+#include "jui.h"
+cbuffer Region : register(b1) { float4 color; };
+float4 fragmentMain(JuiRegionFragment f) : SV_Target { return color * f.uv.x; }
+```
+
+Compile with `/D JUI_SHADER=1` and the header's directory on the include
+path. The `JUI_SHADER` section declares only `JuiRegionFragment` and
+`juiRegionSize`; every C/C++ declaration is skipped. `b0` belongs to JUI's
+painter pass. CMake's `jge_dxbc_header` passes both flags automatically.
+
+### Build from source with CMake
+
+```cmake
+add_subdirectory("path/to/Juicer Native UI" jui)
+target_link_libraries(app PRIVATE JUI::NativeUI)
+```
+
+The target produces the same `jui.lib`. A parent project also receives three
+build helpers: `jge_dxbc_header` (ahead-of-time HLSL to a C array),
+`jui_embed_files` (SVG/template tables for `jui_embedded_find`) and
+`jui_embed_stylesheet` (JSS as a counted string). The SDK package itself is
+made with:
+
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release --target JuicerNativeUI
+cmake --install build --config Release --component SDK --prefix <sdk>
+```
+
+### Compilers
+
+MSVC (Visual Studio 2022, x64) builds and tests the library and the SDK.
+clang-cl shares MSVC's ABI, runtime and `#pragma comment(lib)` handling and is
+expected to work against the same `jui.lib`, but it has not been verified yet.
+MinGW/GCC and plain clang (GNU ABI) need their own build of the library and
+explicit Windows SDK link flags; that port is planned and not done.
+
+## Contracts shared by every call
+
+- **Threads.** A window, its controls, canvases and GPU device belong to the
+  thread that created them. Worker threads hand results back through
+  `jui_dispatch_post` / `jui::post` (bounded; `jui::deliver` waits for space
+  off the UI thread) or `jui::Deferred`.
+- **Versioned structs.** Descriptors and results start with `size` and
+  `abi_version`; set them to `sizeof(struct)` and `JUI_ABI_VERSION` (or
+  `JGE_ABI_VERSION` for `Jge*` types).
+- **Status codes.** JGE calls return `JgeStatus` (`JGE_OK`, `JGE_NOT_READY`,
+  `JGE_OCCLUDED`, `JGE_DEVICE_LOST`, `JGE_LIMIT`, ...); window and declaration
+  calls return `JUI_OK` or a `JUI_*` error. Nothing throws across the API.
+- **Text** is UTF-8 everywhere. Labels and color strings are copied during
+  the call; application state passed to callbacks is borrowed.
+- **Ownership.** Every `*_create` / `*_open` has a matching `*_destroy` /
+  `*_close` / `*_release`. Borrowed pointers are valid only for the duration
+  of the callback that supplied them.
+- **Bounds.** Queues, caches and painter recordings have fixed capacities and
+  report `JGE_LIMIT` instead of growing without limit.
+
+## API map
+
+Functions are grouped by prefix; the header comments next to each
+declaration are the detailed reference.
+
+| Area | Declarations |
 | --- | --- |
-| C and procedural callers | Use the public header, functions and handles directly. |
-| C++ and object-oriented callers | Use the C API directly or thin wrappers with methods and RAII for ownership. |
-| Rust | Bind the C symbols and provide wrappers that enforce handle, callback and thread lifetimes. |
-| Python or C# | Load the shared library through FFI and expose native-language classes or functions. Keep the callback objects live while registered. |
+| GPU devices, surfaces, textures, pipelines, offscreen targets | `jge_device_*`, `jge_surface_*`, `jge_win32_surface_create`, `jge_texture_*`, `jge_pipeline_*`, `jge_vertex_buffer_*`, `jge_target_*`, `jge_completion_*`, `jge_d3d11_interop` |
+| Windows and screens (declarative views rebuilt by a screen callback) | `jui_run`, `jui_run_with_state`, `jui_run_with_stylesheet`, `jui_state`, `jui_win32_open`, `jui_win32_mount`, `jui_win32_message_loop`, `jui_win32_refresh`, `jui_win32_close`, `jui_window_*`, `jui_on_*`, `jui_event_*` |
+| Containers and layout | `jui_container`, `jui_container_*`, `jui_class`, `jui_end`, `jui_split_*`, `jui_divider`, `jui_scroll_*`, `jui_slot` (native child windows), `jui_fill` |
+| Controls | `jui_title`, `jui_text`, `jui_code`, `jui_value`, `jui_button`, `jui_split_button`, `jui_checkbox`, inputs, `jui_choice*`, `jui_list*`, `jui_tabs*`, trees (`JuiTreeModel`, `JUI_TREE_EDITABLE`), tables (`JuiTableCell`, `JUI_TABLE_ELLIPSIS`), `jui_tooltip*`, `jui_placeholder`, `jui::CommandMenu`, `jui::CommandPalette`, `jui::Prompt` |
+| Styles (JSS) | `jui_stylesheet_*`, `jui_theme_*`, `jui_id`, `jui_tag`, `jui_parse_color` |
+| Painter and custom drawing | `jui_painter_*`, `jui_canvas_*` (managed canvases, frame requests and presented generations), `jui_shader_*`, `jui::drawing::Paint`, `Color`, `Theme`, `Text`, `Icon`, `Curve`, `Tree`, `Shader` |
+| Text | `jui_text_format_*`, `jui_text_layout_*` (width `0` = natural unwrapped width), `jui_text_fonts_*`, `jui::fonts::Catalog` |
+| Input, clipboard, drag and drop | `jui_input_*`, `JuiInputEvent`, `jui_clipboard_*`, `jui_drag_*`, `jui_drop_*`, `jui::DropTarget`, `jui::DragData` |
+| Desktop shell (own caption over a native content tree) | `jui_shell_*` |
+| Accessibility | `jui_accessibility_*` |
+| Scheduling | `jui_dispatch_*`, `jui_handle_wait_*`, `jui_timer_*`, `jui::Timer`, `jui::Deferred`, `jui::WorkQueue`, `jui::Signal` |
+| Files and processes | `jui_directory_*`, `jui_file_*`, `jui::filesystem`, `jui::File`, `jui::AtomicFile`, `jui::FileLock`, `jui::Process` |
+| Data | `jui_json_*` (bounded reader/writer), `jui_settings_*` / `jui::Settings`, `jui::Url`, `jui::Time`, `jui::VersionNumber`, `jui::text` |
+| Images and icons | `jui_svg_*`, `jui_raster_*`, `jui::DecodedImage`, `jui_embedded_find` |
 
-The first SDK should exercise the C interface with a standalone calculator
-and the same interface from the C++ desktop. Add external bindings when
-those contracts are stable enough to test. A binding enables runtime calls.
-Language-aware live preview and source mapping are separate tooling features.
-[Rust FFI](https://doc.rust-lang.org/stable/nomicon/ffi.html) ·
-[Python ctypes](https://docs.python.org/3/library/ctypes.html) ·
-[.NET P/Invoke](https://learn.microsoft.com/en-us/dotnet/standard/native-interop/pinvoke).
+## Diagnostics
+
+Set `JUI_PERF_TRACE=1` before launch to emit per-thread layout, arrange,
+slot-placement, resize, render and Present timings to the debugger output
+about once per second. The disabled path performs one cached environment
+read and nothing else.
+
+## Versioning
+
+`JUI_ABI_VERSION` and `JGE_ABI_VERSION` change when a versioned struct
+changes incompatibly. Rebuild applications against the matching header and
+library pair; the static library carries no separate runtime version.

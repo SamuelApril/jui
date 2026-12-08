@@ -5,7 +5,7 @@
 // A region is one quad in the painter's vertex stream with the painter's
 // vertex stage and the caller's fragment stage. uv/local run 0..1 over the
 // region and shape.xy holds its half size in physical pixels (see
-// include/jui_region.hlsli). Its data is copied into the recording and bound
+// JuiRegionFragment in jui.h). Its data is copied into the recording and bound
 // at b1 for that draw only; regions never merge, so each keeps its own data.
 #include "Painter.h"
 #include <cmath>

@@ -15,5 +15,5 @@ models through typed adapters.
 | Build and embed | [Architecture](architecture.md), [SDK](sdk.md) |
 | Test | [Validation](validation.md), [stylesheet checks](stylesheets-validation.md) |
 
-[Framework source](<../../src/frameworks/Juicer Native UI/README.md>) ·
-[GPU engine](../engines/gpu/README.md)
+[Framework source](<../README.md>) ·
+[GPU engine](gpu/README.md)

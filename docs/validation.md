@@ -1,6 +1,6 @@
 # Native UI verification
 
-Use the [framework tests](<../../src/frameworks/Juicer Native UI/tests/README.md>)
+Use the [framework tests](<../tests/README.md>)
 and the native application fixture appropriate to the view.
 
 - Validate control identity, labels, focus, keyboard action, pointer
@@ -13,5 +13,5 @@ and the native application fixture appropriate to the view.
   superseding request.
 
 Run timing checks separately from compilation and packaging. Record which
-part of the path was timed. [Performance verification](../performance/README.md)
+part of the path was timed. [Performance verification](../../JuicerDesktop/docs/performance/README.md)
 · [JSS checks](stylesheets-validation.md)

@@ -5,7 +5,7 @@ defines private values/selectors and the shared ownership boundary. `Resolve.cpp
 applies the cascade, diffs generations and restores programmatic baselines.
 Layout values use the same data model on the stylesheet and view node.
 File IO and publication belong to the Windows host, not the parser or painter.
-See [JSS contract](../../../../../docs/jui/stylesheets.md) for syntax and limits.
+See [JSS contract](../../docs/stylesheets.md) for syntax and limits.
 
 JSS v2 uses CSS property names. `Parser.cpp` also resolves `var()` anywhere in a
 value, keeps the resolved `:root` tokens sorted for lookups, and collects the

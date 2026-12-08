@@ -71,12 +71,12 @@ certificate. Windows reported that its root certificate was untrusted.
 This pass measured neither mixed-DPI behavior nor typing latency or memory
 under sustained workloads.
 
-[Project settings](../development/build-configurations.md) · [Diagnostics](../services/diagnostics.md)
+[Project settings](../../JuicerDesktop/docs/development/build-configurations.md) · [Diagnostics](../../JuicerDesktop/docs/services/diagnostics.md)
 
 An icon-only text label carries its accessible name without acting like a
 button. Modeless forms can anchor to the focused control or virtual row
-with `jui_form_extras.h`, which also exposes an accessible-label-preserving
-field placeholder. `jui_hover_help.h` uses the shared tooltip path with
+with `jui_win32_focus_bounds`, and `jui_placeholder` sets an accessible-label-preserving
+field placeholder. `jui_tooltip_card` uses the shared tooltip path with
 the theme's hover-card background and ink.
 
 A virtual tree can provide row help, accessible state words, icon badges

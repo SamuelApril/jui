@@ -2,8 +2,7 @@
 #include "Tabs.h"
 #include "TreeRows.h"
 #include "layout/Layout.h"
-#include <jui_tree_edit.h>
-#include <jui_table_labels.h>
+#include <jui.h>
 #include <algorithm>
 #include <cmath>
 

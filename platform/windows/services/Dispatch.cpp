@@ -50,7 +50,12 @@ struct JuiDispatch {
     // The lock covers admission and wakeup, so close cannot recycle the
     // destination HWND while another thread is posting.
     bool wake() {
-        if (postedBurst >= postedBurstLimit &&
+        // Yield through the timer only when this pump has input or paint
+        // waiting behind the posted backlog; otherwise the timer would add a
+        // 10-16 ms gap for nothing. GetQueueStatus reads the calling thread,
+        // so only the owner thread's continuation can take this branch.
+        if (postedBurst >= postedBurstLimit && GetCurrentThreadId() == thread &&
+            HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT)) &&
             SetTimer(window, dispatchTimer, USER_TIMER_MINIMUM, nullptr)) {
             scheduled = Wake::timer;
             return true;
@@ -83,6 +88,8 @@ struct JuiDispatch {
                         postedBurst = 0;
                     } else if (postedBurst < postedBurstLimit) {
                         ++postedBurst;
+                    } else if (!HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT))) {
+                        postedBurst = 0; // Nothing waited; start a new burst.
                     }
                     scheduled = Wake::none;
                     first = false;

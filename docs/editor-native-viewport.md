@@ -1,6 +1,6 @@
 # Native editor viewport
 
-[Editor architecture](../editor/architecture.md).
+[Editor architecture](../../JuicerDesktop/docs/editor/architecture.md).
 
 20 November 2026. The live source viewport now shapes and measures text through
 JUI. A cached native layout supplies UTF-8 byte geometry for drawing, wrapping,
@@ -39,7 +39,7 @@ baseline source accessibility through MSAA. Full text ranges and TSF remain open
 The 16,384-byte shaped prefix and 768 KiB per-view layout accounting remain
 the source bounds. DirectWrite's internal layout/font allocations fall outside
 that accounting. The native input path owns one small input binding while the view is visible. It uses synchronous callbacks and the existing frame wake.
-The [Editor architecture](../editor/architecture.md) records the active build
+The [Editor architecture](../../JuicerDesktop/docs/editor/architecture.md) records the active build
 targets and remaining desktop dependencies.
 
 ## Source controls and Find and Replace
@@ -69,7 +69,7 @@ matching. The editor borrows a contiguous piece or assembles a fragmented
 range. The resulting byte offsets drive selection and capture substitutions.
 Juicer Editor Engine applies replacements and records undo. Workspace search
 uses JIE's asynchronous job API. JUI links independently of both engines.
-[JIE buffer matching](../engines/intelligence/search.md) ·
+[JIE buffer matching](../../JuicerDesktop/docs/engines/intelligence/search.md) ·
  ·
 [VS Code open-document matching](https://github.com/microsoft/vscode/blob/main/src/vs/editor/common/model/textModelSearch.ts).
 
@@ -86,7 +86,7 @@ editing. It keeps emoji sequences and CRLF together when choosing the next chunk
 The source viewport draws directly through `jui_painter_text` and the shared
 JUI painter. Fills, strokes, margin symbols, carets and diagnostic patterns go
 through the same scene. Selections and Pencil masks retain their order and claim
-disjoint scissors. JUI owns frame readiness, recording, backpressure and presentation for the source viewport. It reports the result at the host boundary. [Painting and resources](../editor/rendering.md).
+disjoint scissors. JUI owns frame readiness, recording, backpressure and presentation for the source viewport. It reports the result at the host boundary. [Painting and resources](../../JuicerDesktop/docs/editor/rendering.md).
 
 The completion list shapes visible rows, preserves candidate identity and
 keeps the existing ghost-aware placement solver. Mouse navigation, keyboard
@@ -108,7 +108,7 @@ rail. The callback resolves the tab's group and path at dispatch time. Pin,
 close scopes, split and detach continue through the existing editor operations.
 The compact Open files chooser uses a JUI form and popup. The sidebar owns
 typed file records, visible row layouts and native JUI input.
-[Shared command popup](../../src/ui/shared/README.md).
+[Shared command popup](../../JuicerDesktop/src/ui/shared/README.md).
 
 The color swatch scan walks UTF-8 literal spans and uses the same CSS parser as
 JIE and Color Studio. Named colors use the standard CSS sRGB lookup. JIE still
@@ -131,17 +131,17 @@ The hex viewer uses the shared JUI painter and input host. The byte grid keeps
 visible row layouts and a viewport-sized byte window, with a JUI scrollbar
 and copy popup. The native preview owns the search form and focus traversal.
 DocumentIO retains the cancellable file search.
-[Binary views](../editor/hex-editor.md).
+[Binary views](../../JuicerDesktop/docs/editor/hex-editor.md).
 
 ## Image previews and save recovery
 
 Image zoom, pan, metadata, keyboard navigation and scrollbars use JUI. The
 document worker decodes raster formats with WIC and rasterizes SVG through
 the Windows Direct2D subset. The viewer uploads a single bounded texture and
-reuses it for subsequent frames. [Image preview](../editor/image-preview.md).
+reuses it for subsequent frames. [Image preview](../../JuicerDesktop/docs/editor/image-preview.md).
 
 The autosave recovery prompt is a JUI modal that uses the shared form
 stylesheet. Keep editing has initial focus and is also the result of closing
 the prompt. Retry and Discard keep the existing save transaction and close
 semantics. The workspace still decides when to run that transaction.
-[Saving and recovery](../editor/guide/saving-and-recovery.md).
+[Saving and recovery](../../JuicerDesktop/docs/editor/guide/saving-and-recovery.md).

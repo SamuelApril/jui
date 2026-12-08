@@ -1,6 +1,6 @@
 // jui::CommandPalette: a search field over a fuzzy-filtered command list in a
-// JUI popup. See include/jui_command_palette.h.
-#include <jui_command_palette.h>
+// JUI popup. Declared in <jui.h>.
+#include <jui.h>
 #include <windows.h>
 #include <algorithm>
 #include <cctype>

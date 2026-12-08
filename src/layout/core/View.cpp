@@ -1,7 +1,6 @@
 #include "View.h"
 #include "style/Stylesheet.h"
-#include <jui_hover_help.h>
-#include <jui_form_extras.h>
+#include <jui.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

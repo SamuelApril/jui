@@ -18,4 +18,4 @@ window, input and graphics services. Their interaction state stays with
 their owners.
 
 [Current controls](current-syntax.md) · [Input](native-input.md) ·
-[Desktop host](desktop-shell.md) · [GPU architecture](../engines/gpu/architecture.md)
+[Desktop host](desktop-shell.md) · [GPU architecture](gpu/architecture.md)

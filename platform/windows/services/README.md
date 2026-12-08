@@ -32,8 +32,10 @@ destruction detaches it, and explicit destroy releases its small handle.
 
 Dispatch.cpp supplies the message-only queue for native worker completions
 and its C++ owner-thread helpers. Under sustained backlog, the dispatcher
-uses its existing timer for a continuation after eight posted deliveries,
-allowing the normal Win32 pump to service input and paint. Ready handle waits
+uses its existing timer for a continuation after eight posted deliveries
+when input or paint is waiting on the owner thread, allowing the normal Win32
+pump to service them; with nothing waiting it keeps posting, so a backlog
+never pays a timer interval without a reason. Ready handle waits
 are delivered in readiness order and at most four consecutive waits precede
 a queued ordinary task when both kinds are pending. A continuation is still
 scheduled before client code to support nested message loops; callbacks are
@@ -90,7 +92,7 @@ and registered formats and lazily reads data from the active transfer. The
 public API supports typed same-thread data and Shell move acknowledgement.
 Clipboard transfers reuse the same bounded CF_HDROP codec and registered
 Preferred DropEffect format.
-[JUI drag and drop](../../../../../../docs/jui/native-input.md#windows-drag-and-drop).
+[JUI drag and drop](../../../docs/native-input.md#windows-drag-and-drop).
 
 Svg.cpp implements `jui_svg_rasterize`: Direct2D draws an
 `ID2D1SvgDocument` into a WIC bitmap render target on the calling thread

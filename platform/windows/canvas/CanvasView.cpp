@@ -128,7 +128,7 @@ struct CanvasView final : JuiCanvas {
         if (retiringDevice) return JGE_OK;
         if (!recoveringTarget && status != JGE_OK && status != JGE_OCCLUDED) return status;
         if (!shown || !hwnd || !width || !height || recording) return JGE_OK;
-        const auto queued = schedule.request(hwnd, 0, !host.external_frame);
+        const auto queued = schedule.request(hwnd, 0);
         if (queued != JGE_OK) fail(queued);
         return queued;
     }

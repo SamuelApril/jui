@@ -1,7 +1,6 @@
 #include "Window.h"
 #include "controls/ListAccessibility.h"
 #include "layout/Layout.h"
-#include <jui_table_labels.h>
 #include <imm.h>
 #include <algorithm>
 #include <cmath>

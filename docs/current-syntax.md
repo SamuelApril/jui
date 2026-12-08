@@ -100,7 +100,7 @@ if (const auto folder = jui::chooseFile(owner, JUI_FILE_FOLDER, "Open project"))
 value. The variable must stay alive while its control is displayed. C and
 C++ use the same calls. A text field works the same way with a writable
 buffer. In C++ the value can be a class member, as it is in
-the [standalone Preferences example](<../../src/frameworks/Juicer Native UI/examples/preferences/main.cpp>).
+the [standalone Preferences example](<../examples/preferences/main.cpp>).
 
 A modeless window can receive `JUI_WINDOW_RESIZED` via
 `jui_win32_window_events` after nonempty client layout and DPI changes.
@@ -184,7 +184,7 @@ Keypad
 
 `jui_span(2)` runs inside `keys` so it applies to the `0` button.
 `jui_gap(6)` runs after `jui_grid` returns so it applies to the grid.
-[Calculator source](<../../src/frameworks/Juicer Native UI/examples/calculator/Calculator.c>).
+[Calculator source](<../examples/calculator/Calculator.c>).
 
 ### Weighted splits
 
@@ -334,8 +334,8 @@ adapters. The screen syntax above remains
 the application interface; native ownership descriptors are for integration code
 such as the [desktop shell bridge](desktop-shell.md).
 
-- [Public header](<../../src/frameworks/Juicer Native UI/include/jui.h>) documents each function where you call it.
-- [Build a C application](<../../src/frameworks/Juicer Native UI/README.md>) shows the build and install commands.
+- [Public header](<../include/jui.h>) documents each function where you call it.
+- [Build a C application](<../README.md>) shows the build and install commands.
 - [JSS reload](stylesheets.md) covers future C/C++ source mapping and editing; [JSS](stylesheets.md) implements live stylesheet data separately.
 
 ## Choices and control state
@@ -807,7 +807,8 @@ struct alignas(16) FieldData { float color[4]; float hue[4]; } data{...};
 field_.draw(paint, box, &data, sizeof data);   // in draw(); field_.release() in releaseDrawingResources()
 ```
 
-The pixel shader takes `JuiRegionFragment` from `include/jui_region.hlsli`
+The pixel shader includes `jui.h` (compiled with `JUI_SHADER` defined, as
+`jge_dxbc_header` does) and takes its `JuiRegionFragment`
 (`uv`/`local` 0..1 over the region, `juiRegionSize(f)` in physical pixels)
 and reads its data at `register(b1)`. The region is recorded in order with
 every other `Paint` call, clipped like them, and never merged, so each

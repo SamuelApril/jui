@@ -1,7 +1,7 @@
 #include "Scene.h"
 #include "layout/Layout.h"
 #include "layout/core/TreeRows.h"
-#include <jui_table_labels.h>
+#include <jui.h>
 #include <algorithm>
 #include <array>
 #include <cmath>

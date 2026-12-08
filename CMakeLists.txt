@@ -15,8 +15,13 @@ endif()
 
 # JGE sources are compiled into the same archive as the rest of JUI.
 # Static linkage selects only the objects a consumer calls.
+# The whole framework ships as one archive, jui.lib, and one header, jui.h.
 add_library(JuicerNativeUI STATIC)
 add_library(JUI::NativeUI ALIAS JuicerNativeUI)
+set_target_properties(JuicerNativeUI PROPERTIES OUTPUT_NAME jui)
+# CMake consumers get the asset/stylesheet embedding helpers with the target.
+include("${CMAKE_CURRENT_LIST_DIR}/EmbedFiles.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/EmbedStylesheet.cmake")
 target_include_directories(JuicerNativeUI PUBLIC include PRIVATE src src/layout platform/windows)
 target_sources(JuicerNativeUI PRIVATE
     src/json/Reader.cpp
@@ -199,8 +204,7 @@ if(BUILD_TESTING)
     target_compile_features(JuicerJuiPainterTests PRIVATE cxx_std_17 c_std_11)
     target_compile_definitions(JuicerJuiPainterTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_link_libraries(JuicerJuiPainterTests PRIVATE JUI::NativeUI)
-    jge_dxbc_header(JuicerJuiPainterTests tests/RegionShader.hlsl JuiRegionTest_ps jui_region_test_ps ps_4_0 fragmentMain
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/jui_region.hlsli")
+    jge_dxbc_header(JuicerJuiPainterTests tests/RegionShader.hlsl JuiRegionTest_ps jui_region_test_ps ps_4_0 fragmentMain)
     set_target_properties(JuicerJuiPainterTests PROPERTIES AUTOMOC OFF)
     add_test(NAME jui_painter_hardware COMMAND JuicerJuiPainterTests --hardware)
     add_test(NAME jui_painter_warp COMMAND JuicerJuiPainterTests --warp)
@@ -235,4 +239,15 @@ if(BUILD_TESTING)
     target_compile_definitions(JuicerJuiStyleSample PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     target_link_libraries(JuicerJuiStyleSample PRIVATE JUI::NativeUI gdi32 ole32)
     set_target_properties(JuicerJuiStyleSample PROPERTIES AUTOMOC OFF)
+endif()
+
+# SDK package: exactly one library, one header and one reference document.
+#   cmake --install <build> --config Release --component SDK --prefix <dir>
+# produces <dir>/lib/jui.lib, <dir>/include/jui.h and <dir>/doc/jui.md.
+# A parent project that builds JUI from source does not install the SDK.
+option(JUI_INSTALL_SDK "Install jui.lib, jui.h and jui.md" ${jui_standalone})
+if(JUI_INSTALL_SDK)
+    install(TARGETS JuicerNativeUI ARCHIVE DESTINATION lib COMPONENT SDK)
+    install(FILES include/jui.h DESTINATION include COMPONENT SDK)
+    install(FILES docs/sdk.md DESTINATION doc RENAME jui.md COMPONENT SDK)
 endif()

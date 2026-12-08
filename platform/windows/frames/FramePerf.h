@@ -13,24 +13,24 @@ enum class Phase : unsigned {
     refresh, layout, arrange, slots, windowResize, windowPaint,
     windowTarget, windowRender, windowPresent,
     canvasLayout, canvasFrame, canvasTarget, canvasReady, canvasRecord,
-    clientDraw, canvasSubmit, canvasPresent, rootDispatch, relayout, redraw, dividerLayout, count
+    clientDraw, canvasSubmit, canvasPresent, relayout, redraw, dividerLayout, count
 };
 enum class Event : unsigned {
-    request, coalesced, directWake, rootWake, delayedWake, retry,
+    request, coalesced, directWake, delayedWake, retry,
     retryCoalesced, dxgiWake, timerRetry, dispatch, staleTicket,
-    rootForward, rootYield, windowBusy, canvasBusy, windowResizeError,
+    windowBusy, canvasBusy, windowResizeError,
     canvasResizeError, windowPresentOk, canvasPresentOk, dividerMove, dividerChanged, nativePlacement, slotCallback, geometryDeferred, geometryReplay, windowDeviceRecovery, canvasDeviceRecovery, count
 };
 inline constexpr const char *phaseNames[] = {
     "refresh", "layout", "arrange", "slots", "window_resize", "window_paint",
     "window_target", "window_render", "window_present",
     "canvas_layout", "canvas_frame", "canvas_target", "canvas_ready", "canvas_record",
-    "client_draw", "canvas_submit", "canvas_present", "root_dispatch", "relayout", "redraw", "divider_layout"
+    "client_draw", "canvas_submit", "canvas_present", "relayout", "redraw", "divider_layout"
 };
 inline constexpr const char *eventNames[] = {
-    "request", "coalesced", "direct_wake", "root_enqueue", "delayed_wake", "retry",
+    "request", "coalesced", "direct_wake", "delayed_wake", "retry",
     "retry_coalesced", "dxgi_wake", "timer_retry", "dispatch", "ignored_dispatch",
-    "root_forward", "root_yield", "window_busy", "canvas_busy", "window_resize_error",
+    "window_busy", "canvas_busy", "window_resize_error",
     "canvas_resize_error", "window_present_ok", "canvas_present_ok", "divider_move", "divider_changed", "native_placement", "slot_callback", "geometry_deferred", "geometry_replay", "window_device_recovery", "canvas_device_recovery"
 };
 static_assert(sizeof(phaseNames) / sizeof(*phaseNames) == unsigned(Phase::count));

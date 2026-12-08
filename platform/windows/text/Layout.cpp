@@ -133,6 +133,13 @@ JgeStatus jui_text_layout_create(const JuiTextFormat *format, const JuiTextLayou
         if (styled != JGE_OK) return styled;
         DWRITE_TEXT_METRICS metrics{};
         result = layout->native->GetMetrics(&metrics);
+        // Width 0 asks for natural (unwrapped) width. DirectWrite still aligns
+        // within the zero box, so a trailing-aligned right-to-left run would sit
+        // at negative x. Shrink the box to the measured line so alignment is a
+        // no-op and the run starts at the origin like any other unwrapped text.
+        if (SUCCEEDED(result) && desc->width == 0 && metrics.widthIncludingTrailingWhitespace > 0 &&
+            SUCCEEDED(result = layout->native->SetMaxWidth(metrics.widthIncludingTrailingWhitespace)))
+            result = layout->native->GetMetrics(&metrics);
         if (FAILED(result)) return status(result);
         layout->info.width = metrics.widthIncludingTrailingWhitespace;
         layout->info.height = metrics.height;

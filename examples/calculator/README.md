@@ -7,4 +7,4 @@ Use the mouse or Tab plus Space or Enter to activate a key.
 
 Each key uses `jui_button` and gives the function it should call.
 `calculator.jss` arranges the keypad, makes zero span two columns, and
-colors the equals key. [Syntax guide](../../../../../docs/jui/syntax.md).
+colors the equals key. [Syntax guide](../../docs/syntax.md).

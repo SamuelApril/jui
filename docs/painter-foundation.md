@@ -9,7 +9,7 @@ The complete framework plan remains open.
 ## Programmed capabilities
 
 The painter is built into `JUI::NativeUI` and declared in the public C
-[header](<../../src/frameworks/Juicer Native UI/include/jui.h>).
+[header](<../include/jui.h>).
 It uses JGE for GPU operations, independently of JUI control and window hosting
 or DirectWrite. Parent and standalone CMake builds include the target. Existing
 public descriptor layouts and ABI versions are unchanged.
@@ -40,7 +40,7 @@ in each geometry copy. Instancing and partial updates require workload compariso
 
 ## Offscreen resources and integration
 
-[jui.h](<../../src/frameworks/Juicer Native UI/include/jui.h>)
+[jui.h](<../include/jui.h>)
 adds renderable R8/BGRA8 images and CLEAR/PRESERVE load operations. One backing
 image has sampled and render-target views, with no CPU mirror. Storage counts in
 JGE's texture budget. Sampled-only textures cannot become targets implicitly.
@@ -65,4 +65,4 @@ on D3D11 silently clearing a conflicting binding.
 
 ## Verification
 
-Exercise canvas recording, bitmap and native text drawing, clipping, presentation completion and window lifetime. Use the relevant [native UI fixtures](<../../src/frameworks/Juicer Native UI/tests/README.md>).
+Exercise canvas recording, bitmap and native text drawing, clipping, presentation completion and window lifetime. Use the relevant [native UI fixtures](<../tests/README.md>).

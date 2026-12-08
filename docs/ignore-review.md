@@ -11,5 +11,5 @@ the displayed proposal.
 
 The project and Version Control entry points use the same review.
 The service checks the target and rule state before applying.
-[Smart Ignore workflow](../version-control/smart-ignore.md) ·
-[Native repository controls](../../src/ui/version_control/README.md)
+[Smart Ignore workflow](../../JuicerDesktop/docs/version-control/smart-ignore.md) ·
+[Native repository controls](../../JuicerDesktop/src/ui/version_control/README.md)

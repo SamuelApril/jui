@@ -17,7 +17,7 @@ focused port supplies keyboard input and the IME caret rectangle.
 The [public API](../../../include/jui.h) uses caller-owned input state and a
 synchronous sink. The [window host](../host/README.md) routes events to the
 focused, captured or hit-tested control. Its consumers own interactions and
-request redraws. See the [desktop input contract](../../../../../../docs/jui/native-input.md)
+request redraws. See the [desktop input contract](../../../docs/native-input.md)
 for adoption, limits and evidence.
 
 Grapheme.cpp exposes Unicode letter, number and mark categories for input

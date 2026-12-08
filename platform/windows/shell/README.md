@@ -12,4 +12,4 @@ the [shared frame scheduler](../frames/README.md) for presentation.
 `ShellAccessibility.cpp` exposes caption commands through MSAA.
 
 The desktop attaches the existing workspace as a child. See
-[ownership and validation](../../../../../../docs/jui/desktop-shell.md).
+[ownership and validation](../../../docs/desktop-shell.md).

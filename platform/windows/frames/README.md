@@ -13,7 +13,12 @@ shared scheduler uses a one-shot retry and reuses any prepared frame.
 Cancellation drops stale wakes and preserves a consumed permit for a
 retained swap chain.
 
-[Canvas and painter](../../../../../../docs/jui/painter-foundation.md)
+Each canvas posts its own wake. A root-wide grouped wake (stabilization
+patch 0015) was evaluated and removed on 2026-12-08: DXGI presents each swap
+chain separately, so grouping saved only posted messages while adding a root
+subclass, a registered message and reentrant SendMessage dispatch.
+
+[Canvas and painter](../../../docs/painter-foundation.md)
 
 ## Opt-in CPU timing diagnostics (Windows)
 
@@ -35,10 +40,10 @@ variable before restarting the application.
 
 The phases cover declarative layout/arrangement, slot placement, host resize,
 paint, target resize, recording and Present; managed canvas geometry, ready,
-client draw, submission and Present; divider layout and root wake dispatch.
-Scheduler counters distinguish requests, coalesced requests, direct and grouped
-child wake enqueues, delayed wakes, DXGI waits, timer retries, dispatched and
-ignored tickets, forwarded root work and successful presentations. Divider
+client draw, submission and Present; and divider layout.
+Scheduler counters distinguish requests, coalesced requests, direct wake
+enqueues, delayed wakes, DXGI waits, timer retries, dispatched and
+ignored tickets and successful presentations. Divider
 move/changed counts include keyboard updates. Native placement counts are
 planned placements (not successful Win32 calls). The ignored-dispatch count
 can include unrelated timer messages. A resize error count includes transient

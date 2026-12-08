@@ -2,7 +2,6 @@
 #include "ListAccessibility.h"
 #include "layout/Layout.h"
 #include "layout/core/TreeRows.h"
-#include <jui_tree_edit.h>
 #include <algorithm>
 #include <cmath>
 #include <utility>

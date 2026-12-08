@@ -42,7 +42,7 @@ Add `--fresh` to the configure command once if `build/jge` still points to
 the former source directory. The Windows pixel tests use the SDK's FXC to
 compile their fixtures. Use
 `-DJGE_BUILD_D3D11=OFF` to build only the portable contract. See the
-[implementation and migration guide](../../../../docs/engines/gpu/README.md) for
+[implementation and migration guide](../docs/gpu/README.md) for
 the current scope, evidence, and next work.
 
 Offscreen composition in `jui.h` provides accounted renderable R8/BGRA8

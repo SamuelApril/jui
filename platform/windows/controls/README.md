@@ -70,7 +70,7 @@ by dragging (one whole step per 2 DIPs, Shift ×10, Alt tenths) or by the
 wheel, with Escape or lost capture reporting a cancel. The callback, state
 and tag are copied at the press, so a refresh during the drag is safe.
 
-`CommandPalette.cpp` implements `jui_command_palette.h`: a popup with a
+`CommandPalette.cpp` implements `jui::CommandPalette` (declared in `jui.h`): a popup with a
 search field over a fuzzy-filtered command list (word starts and consecutive
 letters rank higher). Up/Down move, Enter runs, Escape closes; the command
 runs after the popup has closed, as with `CommandMenu`.

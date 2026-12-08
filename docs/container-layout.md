@@ -103,8 +103,8 @@ recovery, Settings, Create project, and version control forms use the public
 container syntax. Their bundled JSS is compiled as source text and parsed on
 demand. The desktop shares one immutable form sheet. The legacy row, column,
 and grid calls still work for existing clients.
-[Retained tree](<../../src/frameworks/Juicer Native UI/src/layout/core/README.md>) ·
-[Layout implementation](<../../src/frameworks/Juicer Native UI/src/layout/README.md>).
+[Retained tree](<../src/layout/core/README.md>) ·
+[Layout implementation](<../src/layout/README.md>).
 
 Current verification is limited to Release compilation and linking. When
 runtime calibration resumes, verify changing layout on a live group with
