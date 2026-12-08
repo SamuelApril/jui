@@ -326,9 +326,13 @@ void JuiWindow::invalidate() noexcept {
 // to the client and present before returning. Falls back to the scheduled
 // paint when the target or the frame permit is not available in time.
 void JuiWindow::geometryFrame() noexcept {
-    if (!handle || !surface || status != JUI_OK || !width || !height || deviceRecoveryPending ||
-        inCallback || placingSlots || resizingClient || !dirty)
+    if (!handle || !surface || status != JUI_OK || !dirty) return;
+    // A window busy in its own layout (or without a size) keeps its damage
+    // on the ordinary schedule rather than dropping it.
+    if (!width || !height || deviceRecoveryPending || inCallback || placingSlots || resizingClient) {
+        frameSchedule.invalidate(handle);
         return;
+    }
     if (resizePending) resize();
     if (!handle || !surface || status != JUI_OK) return;
     frameSchedule.cancel(handle);

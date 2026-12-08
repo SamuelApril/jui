@@ -62,8 +62,10 @@ void end() noexcept {
     const auto message = frameMessage();
     for (const auto window : windows) {
         // A placement callback may have destroyed the window. Same-thread
-        // SendMessage calls the window procedure directly.
-        if (!IsWindow(window) || !IsWindowVisible(window)) continue;
+        // SendMessage calls the window procedure directly. Hidden windows
+        // still receive the message: each one keeps its damage pending (or
+        // schedules it) exactly as an ordinary request would.
+        if (!IsWindow(window)) continue;
         perf::event(perf::Event::geometryPresent);
         SendMessageW(window, message, 0, 0);
     }
