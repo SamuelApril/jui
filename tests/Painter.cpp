@@ -217,6 +217,36 @@ void regions(JgeDevice *device) {
 }
 }
 
+namespace {
+// A blob covers its boxes, leaves distant pixels empty and fills the concave
+// corner where two rows of different width meet (the smooth union); a sharp
+// union (blend 0) leaves that corner empty.
+void blobs(JgeDevice *device) {
+    auto *layer = target(device);
+    const JuiPainterDesc desc{sizeof desc, JUI_ABI_VERSION, 8, 8};
+    JuiPainter *p = nullptr;
+    CHECK(jui_painter_create(device, &desc, &p) == JGE_OK);
+    const float boxes[] = {8, 8, 32, 12, 8, 20, 48, 12};
+    for (const float blend : {8.f, 0.f}) {
+        JuiPaintBlob blob{sizeof blob, JUI_ABI_VERSION, boxes, 2, 4, blend, 0, 0,
+            {1, 0, 0, 1}, {}, {}, {0, 0, side, side}};
+        CHECK(jui_painter_begin(p, side, side) == JGE_OK);
+        CHECK(jui_painter_blob(p, &blob) == JGE_OK);
+        CHECK(jui_painter_target(p, layer, {0, 0, 0, 0}, JGE_LOAD_CLEAR) == JGE_OK);
+        const auto pixels = read(device, layer);
+        pixel(pixels, 20, 14, 255, 0, 0, 255);   // inside the first row
+        pixel(pixels, 50, 26, 255, 0, 0, 255);   // inside the wider second row
+        pixel(pixels, 60, 4, 0, 0, 0, 0);        // far outside
+        const auto corner = pixels[18 * side + 42][3]; // above row 2, right of row 1
+        CHECK(blend > 0 ? corner > 0 : corner == 0);
+    }
+    JuiPaintBlob bad{sizeof bad, JUI_ABI_VERSION, boxes, JUI_BLOB_MAX_BOXES + 1};
+    CHECK(jui_painter_blob(p, &bad) == JGE_INVALID_ARGUMENT);
+    CHECK(jui_painter_destroy(p) == JGE_OK);
+    CHECK(jge_texture_destroy(layer) == JGE_OK);
+}
+}
+
 int main(int argc, char **argv) {
     const bool hardware = argc > 1 && std::strcmp(argv[1], "--hardware") == 0;
     const JgeDeviceDesc desc{sizeof desc, JGE_ABI_VERSION, JGE_BACKEND_D3D11,
@@ -226,6 +256,7 @@ int main(int argc, char **argv) {
     if (hardware && status == JGE_UNSUPPORTED) return 77;
     CHECK(status == JGE_OK);
     regions(device);
+    blobs(device);
     exercise(device);
     CHECK(jge_device_release(device) == JGE_OK);
     std::puts("Painter and offscreen composition passed.");

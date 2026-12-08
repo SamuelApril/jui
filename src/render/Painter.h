@@ -22,6 +22,7 @@ struct JuiPainter {
     JgeVertexBuffer *buffer = nullptr;
     JgePipeline *pipeline = nullptr;
     JgePipeline *lcdPipeline = nullptr;
+    JgePipeline *blobPipeline = nullptr; // Created on the first jui_painter_blob.
     std::unique_ptr<jui::paint::Vertex[]> vertices;
     std::unique_ptr<JgeDraw[]> draws;
     // Shader-region data for the current recording. Draws keep offsets here
@@ -39,6 +40,7 @@ struct JuiPainter {
 
     ~JuiPainter() {
         atlas.reset();
+        jge_pipeline_destroy(blobPipeline);
         jge_pipeline_destroy(lcdPipeline);
         jge_pipeline_destroy(pipeline);
         jge_vertex_buffer_destroy(buffer);
@@ -49,6 +51,9 @@ struct JuiPainter {
 namespace jui::paint {
 JgeStatus ensureLcdPipeline(JuiPainter &);
 JgeStatus appendQuad(JuiPainter *, const JuiPaintQuad *, bool lcd = false);
+// Append one shader-region quad (PainterRegion.cpp); parameters are copied.
+JgeStatus appendRegion(JuiPainter *, JgePipeline *, float x, float y, float width, float height,
+    JgeRect clip, const void *parameters, uint32_t parameterBytes);
 // The painter's vertex stage, shared with shader regions (Painter.cpp).
 JgeShaderCode vertexStage() noexcept;
 const JgeVertexAttribute *vertexAttributes(uint32_t &count) noexcept;

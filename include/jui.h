@@ -1345,6 +1345,28 @@ typedef struct JuiPaintRegion {
 } JuiPaintRegion;
 /* Regions never merge with other draws; each takes one batch. */
 JgeStatus jui_painter_region(JuiPainter *painter, const JuiPaintRegion *region);
+
+/* Blob: one smooth shape covering several boxes, for highlights that span
+   rows (text drafts, multi-row selections). Each box becomes a rounded
+   rectangle and neighbours melt together with rounded concave joins (a
+   smooth-minimum union of signed distance fields) instead of stair steps.
+   An optional inner edge and outer glow follow the same outline. Boxes are
+   in physical pixels; at most JUI_BLOB_MAX_BOXES per call (split taller
+   shapes into bands with overlapping neighbour rows). Colors are straight
+   alpha. One draw, using a pipeline the painter owns. */
+#define JUI_BLOB_MAX_BOXES 120u
+typedef struct JuiPaintBlob {
+    uint32_t size, abi_version;
+    const float *boxes;          /* count * (x, y, width, height) */
+    uint32_t count;
+    float radius;                /* corner radius */
+    float blend;                 /* smooth-union distance; 0 = sharp union */
+    float edge_width;            /* inner edge band; 0 = none */
+    float glow;                  /* outer glow radius; 0 = none */
+    JgeColor fill, edge, glow_color;
+    JgeRect clip;
+} JuiPaintBlob;
+JgeStatus jui_painter_blob(JuiPainter *painter, const JuiPaintBlob *blob);
 JgeStatus jui_painter_surface(JuiPainter *painter, JgeSurface *surface, JgeColor clear);
 JgeStatus jui_painter_target(JuiPainter *painter, JgeTexture *target, JgeColor clear, JgeLoadOp load);
 JgeStatus jui_canvas_paint(JuiCanvas *canvas, JuiPainter *painter, JgeColor clear);
@@ -2061,6 +2083,13 @@ public:
     // Fills the box with a shader region (see jui_painter_region). Prefer
     // jui::drawing::Shader, which owns the device-bound shader for a view.
     void region(FloatBox, const JuiShader *, const void *parameters = nullptr, size_t bytes = 0);
+    // One smooth shape over several boxes (see jui_painter_blob). Logical
+    // units; any count (taller shapes are drawn in seamless bands).
+    struct BlobStyle {
+        Color fill, edge, glow;
+        double radius = 4, blend = 6, edgeWidth = 0, glowRadius = 0;
+    };
+    void blob(const FloatBox *boxes, size_t count, const BlobStyle &);
     double scale() const { return scale_; }
     JgeStatus uploadBitmap(uint32_t width, uint32_t height, const void *pixels, size_t size,
                            uint32_t stride, JuiBitmap **out);

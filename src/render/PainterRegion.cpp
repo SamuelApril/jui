@@ -49,39 +49,46 @@ JgeStatus jui_painter_region(JuiPainter *p, const JuiPaintRegion *r) {
         r->shader->device != p->device || r->parameter_bytes > 4096 || r->parameter_bytes % 16 ||
         (r->parameter_bytes && !r->parameters))
         return JGE_INVALID_ARGUMENT;
-    for (const float value : {r->x, r->y, r->width, r->height})
+    return jui::paint::appendRegion(p, r->shader->pipeline, r->x, r->y, r->width, r->height, r->clip,
+        r->parameters, r->parameter_bytes);
+}
+
+// One region quad with its own pipeline and copied b1 data. Shared by
+// application regions and JUI's built-in region shaders (blob).
+JgeStatus jui::paint::appendRegion(JuiPainter *p, JgePipeline *pipeline, float x, float y, float width,
+    float height, JgeRect clip, const void *parameters, uint32_t parameterBytes) {
+    for (const float value : {x, y, width, height})
         if (!std::isfinite(value)) return JGE_INVALID_ARGUMENT;
-    if (r->width <= 0 || r->height <= 0) return JGE_INVALID_ARGUMENT;
-    JgeRect clip = r->clip;
+    if (width <= 0 || height <= 0) return JGE_INVALID_ARGUMENT;
     if (clip.x >= p->width || clip.y >= p->height || !clip.width || !clip.height) return JGE_OK;
     clip.width = std::min(clip.width, p->width - clip.x);
     clip.height = std::min(clip.height, p->height - clip.y);
     if (p->quadCount == p->quadCapacity || p->batchCount == p->batchCapacity) return JGE_LIMIT;
     const auto offset = p->regionBytes.size();
     try {
-        p->regionBytes.resize(offset + r->parameter_bytes);
+        p->regionBytes.resize(offset + parameterBytes);
     } catch (const std::bad_alloc &) {
         return JGE_OUT_OF_MEMORY;
     }
-    if (r->parameter_bytes) std::memcpy(p->regionBytes.data() + offset, r->parameters, r->parameter_bytes);
+    if (parameterBytes) std::memcpy(p->regionBytes.data() + offset, parameters, parameterBytes);
 
     jui::paint::Vertex corners[4]{};
     for (unsigned i = 0; i < 4; ++i) {
         const float localX = float(i & 1), localY = float(i >> 1);
         auto &v = corners[i];
-        v.x = (r->x + localX * r->width) * 2 / float(p->width) - 1;
-        v.y = 1 - (r->y + localY * r->height) * 2 / float(p->height);
+        v.x = (x + localX * width) * 2 / float(p->width) - 1;
+        v.y = 1 - (y + localY * height) * 2 / float(p->height);
         v.u = v.localX = localX;
         v.v = v.localY = localY;
-        v.halfWidth = r->width * .5f;
-        v.halfHeight = r->height * .5f;
+        v.halfWidth = width * .5f;
+        v.halfHeight = height * .5f;
     }
     constexpr unsigned indices[]{0, 1, 2, 2, 1, 3};
     const uint32_t first = p->quadCount * 6;
     for (unsigned i = 0; i < 6; ++i) p->vertices[first + i] = corners[indices[i]];
     // The pointer is filled in when the pass is prepared (Painter.cpp).
     p->parameterOffsets[p->batchCount] = uint32_t(offset);
-    p->draws[p->batchCount++] = {r->shader->pipeline, nullptr, first, 6, clip, nullptr, r->parameter_bytes};
+    p->draws[p->batchCount++] = {pipeline, nullptr, first, 6, clip, nullptr, parameterBytes};
     ++p->quadCount;
     p->dirty = true;
     return JGE_OK;

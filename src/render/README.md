@@ -57,6 +57,11 @@ clips. Headers use the same horizontal geometry as the body.
 `PainterRegion.cpp` records shader regions: an application pixel shader
 (`jui_shader_create`) on one quad, in order with other quads, with its own
 b1 data copied into the recording. Regions never merge into a batch.
+`PainterBlob.cpp` draws one smooth shape over up to 120 boxes with `Blob.hlsl`:
+a smooth-minimum union of rounded-box distances with an optional inner edge
+and outer glow, through the same region path and a pipeline the painter
+creates on first use. `Paint::blob` splits taller shapes into bands that
+share context rows, so band seams are invisible.
 `Painter.cpp` owns fixed storage, pipelines and submission; `PainterGeometry.cpp`
 validates and records ordered quads; `Painter.hlsl` draws shapes, inside strokes,
 gradients, images and R8 masks. `Painter.h` is private storage. The painter

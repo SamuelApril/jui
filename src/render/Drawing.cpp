@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <vector>
 
 namespace jui::drawing {
 namespace {
@@ -171,6 +172,46 @@ void Paint::region(FloatBox box, const JuiShader *shader, const void *parameters
     const JuiPaintRegion region{sizeof(region), JUI_ABI_VERSION, shader, float(box.x()), float(box.y()),
         float(box.width()), float(box.height()), clip_, parameters, uint32_t(bytes)};
     status_ = jui_painter_region(painter_, &region);
+}
+
+void Paint::blob(const FloatBox *boxes, size_t count, const BlobStyle &style) {
+    if (status_ != JGE_OK || empty(clip_) || !boxes || !count) return;
+    std::vector<float> physicalBoxes;
+    physicalBoxes.reserve(count * 4);
+    for (size_t i = 0; i < count; ++i) {
+        const auto box = physical(boxes[i]);
+        physicalBoxes.insert(physicalBoxes.end(), {float(box.x()), float(box.y()), float(box.width()), float(box.height())});
+    }
+    JuiPaintBlob blob{sizeof(blob), JUI_ABI_VERSION, nullptr, 0, float(style.radius * scale_),
+        float(style.blend * scale_), float(style.edgeWidth * scale_), float(style.glowRadius * scale_),
+        channels(style.fill), channels(style.edge), channels(style.glow), clip_};
+    if (count <= JUI_BLOB_MAX_BOXES) {
+        blob.boxes = physicalBoxes.data();
+        blob.count = uint32_t(count);
+        status_ = jui_painter_blob(painter_, &blob);
+        return;
+    }
+    // Taller shapes: bands of boxes in order, each drawn with a few
+    // neighbours for a continuous outline and clipped to its own share of
+    // the height (split halfway between adjacent bands) so nothing blends twice.
+    constexpr size_t own = JUI_BLOB_MAX_BOXES - 16, context = 8;
+    const auto top = [&](size_t i) { return physicalBoxes[i * 4 + 1]; };
+    const auto bottom = [&](size_t i) { return physicalBoxes[i * 4 + 1] + physicalBoxes[i * 4 + 3]; };
+    for (size_t first = 0; first < count && status_ == JGE_OK; first += own) {
+        const size_t last = std::min(count, first + own);
+        const size_t from = first > context ? first - context : 0, to = std::min(count, last + context);
+        const double upper = first ? (bottom(first - 1) + top(first)) * .5 : -1e9;
+        const double lower = last < count ? (bottom(last - 1) + top(last)) * .5 : 1e9;
+        JgeRect band = clip_;
+        const double y0 = std::max<double>(band.y, std::floor(upper)), y1 = std::min<double>(band.y + band.height, std::floor(lower));
+        if (y1 <= y0) continue;
+        band.y = uint32_t(y0);
+        band.height = uint32_t(y1 - y0);
+        blob.clip = band;
+        blob.boxes = physicalBoxes.data() + from * 4;
+        blob.count = uint32_t(to - from);
+        status_ = jui_painter_blob(painter_, &blob);
+    }
 }
 
 void Shader::release() {

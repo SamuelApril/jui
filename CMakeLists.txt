@@ -74,6 +74,7 @@ target_sources(JuicerNativeUI PRIVATE
     src/render/Label.cpp
     src/render/Painter.cpp
     src/render/PainterRegion.cpp
+    src/render/PainterBlob.cpp
     src/render/PainterGeometry.cpp
     src/render/PainterText.cpp
     src/render/GlyphAtlas.cpp
@@ -155,6 +156,8 @@ jge_dxbc_header(JuicerNativeUI src/render/Painter.hlsl JuiPainter_vs jui_painter
 jge_dxbc_header(JuicerNativeUI src/render/Painter.hlsl JuiPainter_ps jui_painter_ps ps_4_0 fragmentMain "${shape_includes}")
 jge_dxbc_header(JuicerNativeUI src/render/Painter.hlsl JuiPainterLcd_ps jui_painter_lcd_ps ps_4_0 lcdMain "${shape_includes}")
 jge_dxbc_header(JuicerNativeUI src/render/Scene.hlsl JuiScene_vs jui_scene_vs vs_4_0 vertexMain "${shape_includes}")
+# Smooth rounded union of row boxes (jui_painter_blob, src/render/PainterBlob.cpp).
+jge_dxbc_header(JuicerNativeUI src/render/Blob.hlsl JuiBlob_ps jui_blob_ps ps_4_0 fragmentMain "${shape_includes}")
 jge_dxbc_header(JuicerNativeUI src/render/Scene.hlsl JuiScene_ps jui_scene_ps ps_4_0 fragmentMain "${shape_includes}")
 jge_dxbc_header(JuicerNativeUI src/render/Scene.hlsl JuiSceneLcd_ps jui_scene_lcd_ps ps_4_0 lcdMain "${shape_includes}")
 # Backdrop blur, glass and the composed-frame copy (see src/render/Effects.hlsl).
