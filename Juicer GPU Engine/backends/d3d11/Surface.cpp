@@ -69,12 +69,25 @@ JgeStatus open(Surface &surface, uint32_t width, uint32_t height) noexcept {
                 return fromResult(result, device.native.Get());
             }
         }
-        if (FAILED(result = surface.visual->SetContent(chain.Get())) || FAILED(result = surface.composition->Commit()))
-            return fromResult(result, device.native.Get());
     }
     HANDLE event = paced->GetFrameLatencyWaitableObject();
     if (!event)
         return JGE_PLATFORM_ERROR;
+    // Publish the composition content only after acquiring the pacing handle.
+    if (surface.transparent &&
+        (FAILED(result = surface.visual->SetContent(chain.Get())) ||
+         FAILED(result = surface.composition->Commit()))) {
+        const auto failure = fromResult(result, device.native.Get());
+        // A failed open must not retain an unowned chain in the visual tree.
+        if (FAILED(surface.visual->SetContent(nullptr)) ||
+            FAILED(surface.composition->Commit())) {
+            surface.visual.Reset();
+            surface.compositionTarget.Reset();
+            surface.composition.Reset();
+        }
+        CloseHandle(event);
+        return failure;
+    }
     surface.readyEvent = event;
     surface.chain = std::move(paced);
     // The host owns window mode and keyboard shortcuts.
@@ -111,6 +124,7 @@ void releaseBuffers(Surface &surface) noexcept {
         owner(surface).context->Flush();
     }
     surface.width = surface.height = 0;
+    surface.prepared = false;
     surface.permit = false;
     surface.backgroundSet = false;
 }

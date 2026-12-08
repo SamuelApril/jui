@@ -161,7 +161,13 @@ JgeStatus render(JgeSurface &base, const JgeRenderPass &pass) noexcept {
     const auto available = clear(base, pass.clear);
     if (available != JGE_OK)
         return available;
-    return drawPass(device, surface.target.Get(), base.width, base.height, pass);
+    const auto drawn = drawPass(device, surface.target.Get(), base.width, base.height, pass);
+    // Clear marks the frame prepared before drawing. A failed draw may have
+    // changed only part of the target; never present that incomplete frame.
+    // Keep the permit so a subsequent render can replace it without waiting
+    // for a presentation that never happened.
+    if (drawn != JGE_OK) surface.prepared = false;
+    return drawn;
 }
 
 JgeStatus renderTarget(JgeTexture &base, const JgeRenderPass &pass, JgeLoadOp load) noexcept {

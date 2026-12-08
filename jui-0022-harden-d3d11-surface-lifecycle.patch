@@ -1,0 +1,57 @@
+diff --git a/Juicer GPU Engine/backends/d3d11/Render.cpp b/Juicer GPU Engine/backends/d3d11/Render.cpp
+--- a/Juicer GPU Engine/backends/d3d11/Render.cpp	
++++ b/Juicer GPU Engine/backends/d3d11/Render.cpp	
+@@ -159,7 +159,13 @@ JgeStatus render(JgeSurface &base, const JgeRenderPass &pass) noexcept {
+     const auto available = clear(base, pass.clear);
+     if (available != JGE_OK)
+         return available;
+-    return drawPass(device, surface.target.Get(), base.width, base.height, pass);
++    const auto drawn = drawPass(device, surface.target.Get(), base.width, base.height, pass);
++    // Clear marks the frame prepared before drawing. A failed draw may have
++    // changed only part of the target; never present that incomplete frame.
++    // Keep the permit so a subsequent render can replace it without waiting
++    // for a presentation that never happened.
++    if (drawn != JGE_OK) surface.prepared = false;
++    return drawn;
+ }
+ JgeStatus renderTarget(JgeTexture &base, const JgeRenderPass &pass, JgeLoadOp load) noexcept {
+     auto &texture = static_cast<Texture &>(base);
+diff --git a/Juicer GPU Engine/backends/d3d11/Surface.cpp b/Juicer GPU Engine/backends/d3d11/Surface.cpp
+--- a/Juicer GPU Engine/backends/d3d11/Surface.cpp	
++++ b/Juicer GPU Engine/backends/d3d11/Surface.cpp	
+@@ -66,12 +66,25 @@
+                 return fromResult(result, device.native.Get());
+             }
+         }
+-        if (FAILED(result = surface.visual->SetContent(chain.Get())) || FAILED(result = surface.composition->Commit()))
+-            return fromResult(result, device.native.Get());
+     }
+     HANDLE event = paced->GetFrameLatencyWaitableObject();
+     if (!event)
+         return JGE_PLATFORM_ERROR;
++    // Publish the composition content only after acquiring the pacing handle.
++    if (surface.transparent &&
++        (FAILED(result = surface.visual->SetContent(chain.Get())) ||
++         FAILED(result = surface.composition->Commit()))) {
++        const auto failure = fromResult(result, device.native.Get());
++        // A failed open must not retain an unowned chain in the visual tree.
++        if (FAILED(surface.visual->SetContent(nullptr)) ||
++            FAILED(surface.composition->Commit())) {
++            surface.visual.Reset();
++            surface.compositionTarget.Reset();
++            surface.composition.Reset();
++        }
++        CloseHandle(event);
++        return failure;
++    }
+     surface.readyEvent = event;
+     surface.chain = std::move(paced);
+     // The host owns window mode and keyboard shortcuts.
+@@ -106,6 +119,7 @@ void releaseBuffers(Surface &surface) noexcept {
+         owner(surface).context->Flush();
+     }
+     surface.width = surface.height = 0;
++    surface.prepared = false;
+     surface.permit = false;
+     surface.backgroundSet = false;
+ }
