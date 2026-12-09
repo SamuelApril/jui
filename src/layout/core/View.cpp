@@ -881,6 +881,16 @@ void jui_width(float width) {
     }
 }
 
+void jui_height(float height) {
+    if (auto *node = last()) {
+        if (dimension(height) && !isGroup(node->kind)) {
+            node->controlHeight = height;
+            node->explicitStyle |= heightProperty;
+        } else
+            builder->valid = false;
+    }
+}
+
 void jui_gap(float gap) {
     if (auto *node = last()) {
         if (dimension(gap, true) && isGroup(node->kind)) {

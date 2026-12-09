@@ -87,6 +87,7 @@ values. It writes RRGGBBAA only if the input is valid.
 | `shadow` | `<x> <y> <blur> [<spread>] <color>` or `none`; one CSS box shadow, never painted under the item itself | every item |
 | `opacity` | `0` to `1` or a percentage; multiplies the item and its descendants | every item |
 | `backdrop` | `blur(<dp>)`, `glass`, `glass(<dp>)` or `none`. `blur` frosts what is drawn behind the item. `glass` is clear liquid glass: a squircle-rimmed lens that refracts the sharp backdrop (Snell's law, six-wavelength dispersion), reflects it at the rim (Schlick Fresnel) and adds GGX highlights and a rim caustic; `glass(<dp>)` frosts the backdrop first. `background` becomes the tint. | containers, rows, columns, grids, sections |
+| `height` | a length; replaces a control's built-in height (36dp buttons, 32dp fields, 28/34dp tab strips) for compact toolbars. `jui_height` sets it in code. | buttons, fields, choices, tab strips and other leaf controls; groups ignore it |
 | `font-size` | `6dp` to `96dp` | text-bearing items |
 | `font-weight` | `100` to `900`, `normal`, `medium`, `semibold`, `bold` | text-bearing items |
 | `font` | `ui` (the system UI face) or `mono` | text-bearing items |

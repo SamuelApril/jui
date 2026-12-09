@@ -63,6 +63,8 @@ bool owns(Kind kind, unsigned property) noexcept {
     switch (property) {
     case textProperty: case fontSizeProperty: case fontWeightProperty: case fontProperty: return textual;
     case gapProperty: return isGroup(kind);
+    // Height sizes one control (a compact toolbar button or field), never a group.
+    case heightProperty: return !isGroup(kind);
     case layoutProperty: case columnsProperty: return kind == Kind::container;
     // Containers inset their children; text labels inset their own glyphs.
     case paddingProperty: return kind == Kind::container || kind == Kind::text || kind == Kind::title || kind == Kind::code;
@@ -95,6 +97,7 @@ StyleValues resolve(const Tree &tree, Index index, const JuiStylesheet *sheet, u
                 break;
             case textProperty: result.text = rule.values.text; result.hasText = true; break;
             case widthProperty: result.width = rule.values.width; break;
+            case heightProperty: result.controlHeight = rule.values.controlHeight; break;
             case gapProperty: result.gap = rule.values.gap; break;
             case layoutProperty: result.flow = rule.values.flow; break;
             case paddingProperty: result.padY = rule.values.padY; result.padX = rule.values.padX; break;

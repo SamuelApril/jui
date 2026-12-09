@@ -26,7 +26,7 @@ struct Token { std::string name; RawValue value; };
 constexpr std::array<const char *, stylePropertyCount> properties{
     "background", "color", "width", "gap", "layout", "padding", "fill", "align", "columns", "span",
     "radius", "border", "shadow", "opacity", "backdrop", "font-size", "font-weight", "font", "align-items",
-    "transition"
+    "transition", "height"
 };
 // Root tokens per sheet: a safety budget. Juicer's one application theme
 // names a role per painted surface (264 in December 2026), so allow room.
@@ -153,6 +153,7 @@ void setValue(StyleValues &out, uint32_t property, std::string_view value, size_
     case backgroundProperty: background(out, value, position); break;
     case textProperty: out.text = color(value, position); break;
     case widthProperty: out.width = length(value, position, true); break;
+    case heightProperty: out.controlHeight = length(value, position, true); break;
     case gapProperty: out.gap = length(value, position, false); break;
     case paddingProperty: {
         // One value for all sides, or vertical then horizontal as in CSS.

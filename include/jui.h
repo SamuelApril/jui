@@ -1167,6 +1167,9 @@ void jui_theme(const JuiTheme *theme);
 void jui_span(uint32_t columns);
 /* Set the preceding item's preferred width in DIPs. */
 void jui_width(float width);
+/* Set the preceding control's height in DIPs, replacing its built-in minimum
+   (36 dp buttons, 32 dp fields). Compact toolbars use 24-26 dp. Groups ignore it. */
+void jui_height(float height);
 /* Set the space between children of the preceding row, grid or section. */
 void jui_gap(float gap);
 /* Give the preceding item its share of the available space along its parent. */

@@ -43,6 +43,15 @@ int main() {
     CHECK(tree.nodes[1].background == 0xaabbccff && tree.nodes[1].textColor == 0xff8800ff);
     CHECK(tree.nodes[2].background == 0x112233ff && tree.nodes[2].width == 77);
     CHECK(tree.nodes[3].background == 0x778899ff);
+    // A stylesheet height sizes leaf controls only and counts as a layout change.
+    auto compact = parse("button { height: 24dp; } #save { height: 26dp; }");
+    CHECK(compact);
+    changes = jui::styleApply(tree, compact.get(), sheet.get(), {}, false);
+    CHECK(changes.layout >= 1);
+    CHECK(tree.nodes[1].controlHeight == 26 && tree.nodes[2].controlHeight == 24);
+    CHECK(tree.nodes[0].controlHeight == 0);
+    changes = jui::styleApply(tree, sheet.get(), compact.get(), {}, false);
+    CHECK(tree.nodes[1].controlHeight == 0);
     changes = jui::styleInteract(tree, sheet.get(), {}, {1, jui::none, jui::none});
     CHECK(changes.restyled == 1 && !changes.layout);
     CHECK(tree.nodes[1].background == 0xaabbccff); // More specific base selector still wins.
@@ -77,7 +86,7 @@ int main() {
     CHECK(!jui::describe(tree, badClasses, nullptr) && !jui::describe(tree, badPlacement, nullptr));
 
     const char *invalid[] = {".x{background:#ggg;}", ".x{_unknown:1dp;}", ".x{width:1px;}",
-        ".x{width:0;}", ".x{gap:-1dp;}", ".x{gap:9000dp;}", ".x{width:nan;}",
+        ".x{width:0;}", ".x{height:0;}", ".x{height:2px;}", ".x{gap:-1dp;}", ".x{gap:9000dp;}", ".x{width:nan;}",
         ".x{background:#fff}", ".x > button{background:#fff;}", "@media x{}", "button:has(x){}", "*button{}",
         ".x:hover{width:10dp;}", ":root{--x:var(--x);}", ":root{--x:var(--y);--y:var(--x);}",
         ".x{background:var(--missing);}", "/* unfinished", ".a.b.c.d.e{}", ".x{background:#fff;",

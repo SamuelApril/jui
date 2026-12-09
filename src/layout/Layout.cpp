@@ -70,7 +70,7 @@ Size measureNode(Tree &tree, Index id, Layout text) {
                 width += tab.width;
             }
             const bool compact = tree.tabStrips[node.capacity].flags & JUI_TABS_COMPACT;
-            node.intrinsic = {node.width ? node.width : width, compact ? 28.f : tabHeight};
+            node.intrinsic = {node.width ? node.width : width, node.controlHeight ? node.controlHeight : compact ? 28.f : tabHeight};
             return node.intrinsic;
         }
         if (node.kind == Kind::text && node.iconOnly && node.iconLength) {
@@ -87,7 +87,8 @@ Size measureNode(Tree &tree, Index id, Layout text) {
         if (node.kind == Kind::button) {
             node.intrinsic.width += 22;
             const bool option = node.options == Node::choiceOption;
-            node.intrinsic.height = std::max(option ? 28.f : buttonHeight,
+            // A stylesheet height (compact toolbars) replaces the built-in minimum.
+            node.intrinsic.height = node.controlHeight ? node.controlHeight : std::max(option ? 28.f : buttonHeight,
                                              node.intrinsic.height + (option ? 6.f : 10.f));
             // An icon takes a square of the button's text height before the label.
             if (node.iconLength) {
@@ -103,9 +104,11 @@ Size measureNode(Tree &tree, Index id, Layout text) {
             node.intrinsic.width += checkboxLabelInset;
             node.intrinsic.height = std::max(checkboxMinimumHeight, node.intrinsic.height + 4);
         }
+        // Fields and choices take a stylesheet height as buttons do above.
+        if (node.controlHeight && node.kind != Kind::button) node.intrinsic.height = node.controlHeight;
         if (node.kind == Kind::input || node.kind == Kind::choice)
             node.intrinsic = {std::max(140.f, node.intrinsic.width + 2 * inputInset + (choice ? 18.f : 0.f)),
-                              node.multiline ? textAreaHeight : inputHeight};
+                              node.controlHeight ? node.controlHeight : node.multiline ? textAreaHeight : inputHeight};
     } else {
         uint32_t count = 0, column = 0;
         Size size{};

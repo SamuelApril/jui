@@ -21,6 +21,7 @@ enum class WindowBackdrop : uint8_t { none, mica, acrylic, tabbed, liquid };
 // because they change a label's size.
 struct LayoutStyle {
     float width = 0, gap = 8, padY = 0, padX = 0;
+    float controlHeight = 0;     // 0: the control's built-in height (leaf controls only).
     float fontSize = 0;          // 0: the control's default size.
     uint16_t fontWeight = 0;     // 0: the control's default weight.
     Family fontFamily = Family::standard;
@@ -30,7 +31,7 @@ struct LayoutStyle {
     bool fill = false, alignEnd = false;
 };
 inline bool sameLayout(const LayoutStyle &a, const LayoutStyle &b) noexcept {
-    return a.width == b.width && a.gap == b.gap && a.padY == b.padY && a.padX == b.padX &&
+    return a.width == b.width && a.controlHeight == b.controlHeight && a.gap == b.gap && a.padY == b.padY && a.padX == b.padX &&
            a.fontSize == b.fontSize && a.fontWeight == b.fontWeight && a.fontFamily == b.fontFamily &&
            a.flow == b.flow && a.items == b.items && a.columns == b.columns && a.span == b.span &&
            a.fill == b.fill && a.alignEnd == b.alignEnd;
@@ -74,12 +75,12 @@ enum StyleProperty : uint32_t {
     radiusProperty = 1u << 10, borderProperty = 1u << 11, shadowProperty = 1u << 12,
     opacityProperty = 1u << 13, backdropProperty = 1u << 14, fontSizeProperty = 1u << 15,
     fontWeightProperty = 1u << 16, fontProperty = 1u << 17, itemsProperty = 1u << 18,
-    transitionProperty = 1u << 19
+    transitionProperty = 1u << 19, heightProperty = 1u << 20
 };
-constexpr size_t stylePropertyCount = 20;
+constexpr size_t stylePropertyCount = 21;
 constexpr uint32_t layoutProperties = widthProperty | gapProperty | layoutProperty | paddingProperty |
     fillProperty | alignProperty | columnsProperty | spanProperty | fontSizeProperty | fontWeightProperty |
-    fontProperty | itemsProperty;
+    fontProperty | itemsProperty | heightProperty;
 struct StyleValues : LayoutStyle, PaintStyle {
     Color background = 0, text = 0;
     uint32_t mask = 0;
