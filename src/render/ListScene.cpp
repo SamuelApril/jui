@@ -54,7 +54,11 @@ JgeStatus Scene::listRows(const Tree &tree, Index index) {
     rectangle(box,fill,treeStyle ? 0.f : 4.f);
     // Menu focus belongs to the selected row. The panel already has its own border.
     if (!menu) {
-        controls[index]={firstVertex,fill,palette.border,node.enabled,node.stateBackground};
+        // Lists, trees and tables get no built-in hover/pressed shading: a
+        // panel that brightens whenever the pointer crosses it reads as noise.
+        // Their hover look comes from JSS (`list:hover { background: ... }`)
+        // or the opt-in row hover (JuiTreeStyle::hover_rgba).
+        controls[index]={firstVertex,fill,palette.border,node.enabled,true};
         controls[index].backgroundFirst=firstVertex;
     }
     const bool horizontal=model.horizontal_scroll && model.content_width>box.width-scrollGutter;

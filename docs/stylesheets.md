@@ -189,7 +189,10 @@ matches keyboard focus and focused text entry, where keyboard input is
 expected. Pointer focus still matches focus. Checked/unchecked match
 checkboxes, selected follows `jui_selected`. Interaction selectors accept colors
 only, avoiding layout/hit-test feedback on pointer movement. A winning interaction
-background replaces the built-in hover tint. Default focus borders, disabled
+background replaces the built-in hover tint. Only buttons, inputs, choices and
+tabs have that tint; lists, trees and tables never brighten as a whole on
+hover. Give them a look with `list:hover`/`tree:hover` backgrounds, or a
+per-row highlight with `JuiTreeStyle::hover_rgba`. Default focus borders, disabled
 behavior, keyboard actions and application state remain owned by JUI.
 
 Unknown properties, types, states, units and grammar reject the candidate with a
