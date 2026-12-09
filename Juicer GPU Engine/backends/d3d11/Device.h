@@ -2,6 +2,7 @@
 
 #include "Backend.h"
 #include <d3d11.h>
+#include <dcomp.h>
 #include <dxgi1_3.h>
 #include <wrl/client.h>
 
@@ -18,6 +19,9 @@ struct Device final : JgeDevice {
     // Per-draw data at b1 (shader regions); created on first use at the
     // 4096-byte draw limit and rewritten with discard before each such draw.
     ComPtr<ID3D11Buffer> drawParameters;
+    // Creates this device's composition surfaces (one shared tree, see
+    // Composition.h); made on the first window present.
+    ComPtr<IDCompositionSurfaceFactory> surfaceFactory;
 };
 
 JgeStatus fromResult(HRESULT result, ID3D11Device *device = nullptr) noexcept;

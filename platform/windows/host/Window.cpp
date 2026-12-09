@@ -146,7 +146,9 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
             : parent ? WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP
                      : WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
         const DWORD flags = (popup || overlayScrim ? WS_EX_TOOLWINDOW : parent || topOwner ? 0 : WS_EX_APPWINDOW) |
-                            (transparent ? WS_EX_NOREDIRECTIONBITMAP : 0);
+                            // Top-level windows are composition-only: JUI's
+                            // DirectComposition tree draws them entirely.
+                            (transparent || !parent ? WS_EX_NOREDIRECTIONBITMAP : 0);
         if (overlayScrim) {
             if (!clientOnScreen(topOwner, rectangle)) return JUI_INVALID_VIEW;
             rectangle.right -= rectangle.left;

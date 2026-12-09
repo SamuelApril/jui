@@ -368,6 +368,20 @@ typedef struct JgeWin32SurfaceDesc {
 JgeStatus jge_win32_surface_create(JgeDevice *device, const JgeWin32SurfaceDesc *desc,
                                   JgeSurface **out);
 
+/* Every JGE window surface on a UI thread presents through one
+   DirectComposition tree (an IDCompositionDesktopDevice) mirroring the HWND
+   tree. Content that renders on its own joins that tree on the same thread:
+   - content: an IDCompositionSurface or composition swap chain (IUnknown *)
+     shown in `hwnd`'s client area beneath its child windows; NULL removes it.
+   - overlay: an IDCompositionVisual made with jge_win32_composition_device(),
+     shown above `hwnd`'s child windows; NULL removes it.
+   The tree follows the HWND's position, clip, visibility and z-order. Call
+   jge_win32_composition_commit() after updating overlay surfaces. */
+void *jge_win32_composition_device(void);
+JgeStatus jge_win32_composition_content(void *hwnd, void *content);
+JgeStatus jge_win32_composition_overlay(void *hwnd, void *visual);
+void jge_win32_composition_commit(void);
+
 /* JUI declarative views and native application services. */
 #define JUI_ABI_VERSION 1u
 

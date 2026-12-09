@@ -86,7 +86,8 @@ int jui_win32_frame_create(const JuiWin32Frame *desc, void **out) {
         return JUI_INVALID_VIEW;
     auto *frame = new (std::nothrow) Frame{desc->close, desc->context_menu, desc->state};
     if (!frame) return JUI_PLATFORM_ERROR;
-    const DWORD extended = WS_EX_TOOLWINDOW | ((desc->flags & JUI_FRAME_TOPMOST) ? WS_EX_TOPMOST : 0);
+    // Composition-only, like every JUI top-level window (Composition.h).
+    const DWORD extended = WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | ((desc->flags & JUI_FRAME_TOPMOST) ? WS_EX_TOPMOST : 0);
     const auto title = wide(desc->title);
     const auto hwnd = CreateWindowExW(extended, frameClass, title.c_str(), WS_POPUP | WS_CLIPCHILDREN,
                                       CW_USEDEFAULT, CW_USEDEFAULT, 320, 240,

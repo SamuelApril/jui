@@ -99,7 +99,8 @@ JgeStatus jui_shell_create(const JuiShellDesc *desc, JuiShell **out) {
         static const bool registered = registerClasses();
         if (!registered) return JGE_PLATFORM_ERROR;
         const auto dpi = GetDpiForSystem();
-        s->window = CreateWindowExW(WS_EX_APPWINDOW, hostClass, s->title.c_str(),
+        // Composition-only: JUI's DirectComposition tree draws the whole window.
+        s->window = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP, hostClass, s->title.c_str(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
             MulDiv(int(desc->width), int(dpi), 96), MulDiv(int(desc->height), int(dpi), 96),
             nullptr, nullptr, GetModuleHandleW(nullptr), s.get());

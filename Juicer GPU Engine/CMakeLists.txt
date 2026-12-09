@@ -32,6 +32,7 @@ if(JGE_BUILD_D3D11)
     target_sources(JuicerNativeUI PRIVATE
         backends/d3d11/Device.cpp
         backends/d3d11/Surface.cpp
+        backends/d3d11/Composition.cpp
         backends/d3d11/FrameWait.cpp
         backends/d3d11/Resources.cpp
         backends/d3d11/Interop.cpp
@@ -39,7 +40,7 @@ if(JGE_BUILD_D3D11)
         backends/d3d11/Render.cpp
         backends/d3d11/Completion.cpp)
     target_compile_definitions(JuicerNativeUI PRIVATE JGE_HAS_D3D11 WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_link_libraries(JuicerNativeUI PRIVATE d3d11 dxgi dcomp user32)
+    target_link_libraries(JuicerNativeUI PRIVATE d3d11 dxgi dcomp dwmapi user32)
     include(cmake/Dxbc.cmake)
 else()
     target_sources(JuicerNativeUI PRIVATE src/core/Unsupported.cpp)

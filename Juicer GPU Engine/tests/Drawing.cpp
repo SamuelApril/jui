@@ -74,9 +74,9 @@ Pipeline makePipeline(JgeDevice *device, JgeFilter filter) {
 void expectPixels(JgeDevice *device, JgeSurface *surface) {
     JgeD3D11Interop native{sizeof native, JGE_ABI_VERSION, nullptr, nullptr, nullptr};
     CHECK(jge_d3d11_interop(device, &native) == JGE_OK);
-    auto *chain = static_cast<jge::d3d11::Surface *>(surface)->chain.Get();
-    ComPtr<ID3D11Texture2D> target;
-    CHECK(SUCCEEDED(chain->GetBuffer(0, IID_PPV_ARGS(&target))));
+    // The surface's drawing image holds the frame that present publishes.
+    ComPtr<ID3D11Texture2D> target = static_cast<jge::d3d11::Surface *>(surface)->image;
+    CHECK(target);
     D3D11_TEXTURE2D_DESC desc{};
     target->GetDesc(&desc);
     desc.Usage = D3D11_USAGE_STAGING;

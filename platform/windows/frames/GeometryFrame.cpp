@@ -1,6 +1,7 @@
 // Thread-local geometry frames. See GeometryFrame.h for the sequence.
 #include "GeometryFrame.h"
 #include "FramePerf.h"
+#include "backends/d3d11/Composition.h"
 #include <jui.h>
 #include <dwmapi.h>
 #include <algorithm>
@@ -28,6 +29,9 @@ void begin(bool aligned) noexcept {
         frame.aligned = false;
         frame.windows.clear();
         perf::event(perf::Event::geometryFrame);
+        // Hold composition commits: every move and repaint of this frame is
+        // published by the single Commit in end().
+        jge::d3d11::composition::defer();
     }
     // Align at most once per frame, and only for the gesture that asks.
     if (aligned && !frame.aligned) {
@@ -72,6 +76,8 @@ void end() noexcept {
     // Reuse the vector's storage for the next frame.
     windows.clear();
     if (frame.windows.empty()) frame.windows.swap(windows);
+    // One atomic screen update: window geometry and every presented surface.
+    jge::d3d11::composition::flush();
 }
 
 }

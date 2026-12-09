@@ -35,9 +35,8 @@ void verifyFrame(const JgeD3D11Interop &native, JgeSurface *surface, uint32_t wi
 
     // The test alone reads the back buffer. Map waits for the clear/copy to
     // complete, then checks the full physical extent against the expected BGRA.
-    ComPtr<ID3D11Texture2D> back;
-    auto *chain = static_cast<jge::d3d11::Surface *>(surface)->chain.Get();
-    CHECK(SUCCEEDED(chain->GetBuffer(0, IID_PPV_ARGS(&back))));
+    ComPtr<ID3D11Texture2D> back = static_cast<jge::d3d11::Surface *>(surface)->image;
+    CHECK(back);
     D3D11_TEXTURE2D_DESC desc{};
     back->GetDesc(&desc);
     CHECK(desc.Width == width && desc.Height == height && desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM);
@@ -95,18 +94,15 @@ int main(int argc, char **argv) {
     auto window = createWindow();
     auto surface = createSurface(handle, window.get(), 0, 0);
     constexpr JgeColor first{1, .25f, 0, 1}, next{0, .5f, 1, 1};
-    CHECK(!static_cast<jge::d3d11::Surface *>(surface.get())->chain);
+    CHECK(!static_cast<jge::d3d11::Surface *>(surface.get())->image);
     CHECK(jge_surface_clear(surface.get(), first) == JGE_OCCLUDED);
     CHECK(jge_surface_resize(surface.get(), info.texture_2d_limit + 1, 48) == JGE_LIMIT);
     CHECK(jge_surface_resize(surface.get(), 64, 48) == JGE_OK);
     CHECK(jge_surface_clear(surface.get(), {0, 0, 0, std::numeric_limits<float>::quiet_NaN()}) == JGE_INVALID_ARGUMENT);
     CHECK(jge_surface_present(surface.get()) == JGE_NOT_READY);
-    const auto &swapchain = static_cast<jge::d3d11::Surface *>(surface.get())->chain;
-    DXGI_SWAP_CHAIN_DESC1 swapDesc{};
-    CHECK(SUCCEEDED(swapchain->GetDesc1(&swapDesc)) && swapDesc.Scaling == DXGI_SCALING_NONE);
     verifyFrame(native, surface.get(), 64, 48, first);
-    DXGI_RGBA paper{};
-    CHECK(SUCCEEDED(swapchain->GetBackgroundColor(&paper)) && paper.r == first.r && paper.g == first.g);
+    // Present published the frame through the window's composition surface.
+    CHECK(static_cast<jge::d3d11::Surface *>(surface.get())->shown);
     verifyDrawing(handle, surface.get(), hardware);
 
     std::thread other([&] {
@@ -127,7 +123,7 @@ int main(int argc, char **argv) {
     CHECK(jge_surface_present(surface.get()) == JGE_OCCLUDED);
     ShowWindow(window.get(), SW_SHOWNOACTIVATE);
     CHECK(jge_surface_resize(surface.get(), 52, 0) == JGE_OK);
-    CHECK(!static_cast<jge::d3d11::Surface *>(surface.get())->chain);
+    CHECK(!static_cast<jge::d3d11::Surface *>(surface.get())->image);
     CHECK(jge_surface_resize(surface.get(), 52, 37) == JGE_OK);
     verifyFrame(native, surface.get(), 52, 37, first);
 

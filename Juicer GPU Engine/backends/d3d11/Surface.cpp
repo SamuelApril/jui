@@ -4,95 +4,23 @@
 #include <new>
 #include <utility>
 
+// Window surfaces present through the shared DirectComposition tree
+// (Composition.h): draw into a private image, copy it into the window's
+// composition surface on present, publish with one Commit. Several windows
+// updated in one geometry frame therefore reach the screen together.
 namespace jge::d3d11 {
 namespace {
-constexpr UINT swapFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-
 Device &owner(Surface &surface) noexcept {
     return *static_cast<Device *>(surface.device);
 }
 
-JgeStatus makeTarget(Surface &surface) noexcept {
-    auto &device = owner(surface);
-    ComPtr<ID3D11Texture2D> buffer;
-    auto result = surface.chain->GetBuffer(0, IID_PPV_ARGS(&buffer));
-    if (SUCCEEDED(result))
-        result = device.native->CreateRenderTargetView(buffer.Get(), nullptr, &surface.target);
-    return fromResult(result, device.native.Get());
-}
-
-JgeStatus open(Surface &surface, uint32_t width, uint32_t height) noexcept {
-    auto &device = owner(surface);
-    DXGI_SWAP_CHAIN_DESC1 desc{};
-    desc.Width = width;
-    desc.Height = height;
-    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    desc.SampleDesc.Count = 1;
-    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.BufferCount = 2;
-    // Composition chains require STRETCH. An HWND chain must preserve the
-    // previous frame's pixel size while its replacement is being drawn.
-    desc.Scaling = surface.transparent ? DXGI_SCALING_STRETCH : DXGI_SCALING_NONE;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    desc.Flags = swapFlags;
-
-    ComPtr<IDXGISwapChain1> chain;
-    ComPtr<IDXGISwapChain2> paced;
-    HRESULT result = S_OK;
-    if (surface.transparent) {
-        // Composition chains carry premultiplied alpha; the documented
-        // contract for CreateSwapChainForComposition is the flip-sequential model.
-        desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        result = device.factory->CreateSwapChainForComposition(device.native.Get(), &desc, nullptr, &chain);
-    } else {
-        result = device.factory->CreateSwapChainForHwnd(device.native.Get(), surface.window, &desc,
-                                                        nullptr, nullptr, &chain);
+IDCompositionSurfaceFactory *factory(Device &device) noexcept {
+    if (!device.surfaceFactory) {
+        auto *tree = composition::device();
+        if (!tree || FAILED(tree->CreateSurfaceFactory(device.native.Get(), &device.surfaceFactory)))
+            return nullptr;
     }
-    if (FAILED(result) || FAILED(result = chain.As(&paced)) ||
-        FAILED(result = paced->SetMaximumFrameLatency(1)))
-        return fromResult(result, device.native.Get());
-    if (surface.transparent) {
-        if (!surface.composition) {
-            ComPtr<IDXGIDevice> dxgi;
-            if (FAILED(result = device.native.As(&dxgi)) ||
-                FAILED(result = DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&surface.composition))) ||
-                // The material belongs behind native child slots. A topmost
-                // visual blends the window's theme over the child's pixels.
-                FAILED(result = surface.composition->CreateTargetForHwnd(surface.window, FALSE, &surface.compositionTarget)) ||
-                FAILED(result = surface.composition->CreateVisual(&surface.visual)) ||
-                FAILED(result = surface.compositionTarget->SetRoot(surface.visual.Get()))) {
-                surface.visual.Reset();
-                surface.compositionTarget.Reset();
-                surface.composition.Reset();
-                return fromResult(result, device.native.Get());
-            }
-        }
-    }
-    HANDLE event = paced->GetFrameLatencyWaitableObject();
-    if (!event)
-        return JGE_PLATFORM_ERROR;
-    // Publish the composition content only after acquiring the pacing handle.
-    if (surface.transparent &&
-        (FAILED(result = surface.visual->SetContent(chain.Get())) ||
-         FAILED(result = surface.composition->Commit()))) {
-        const auto failure = fromResult(result, device.native.Get());
-        // A failed open must not retain an unowned chain in the visual tree.
-        if (FAILED(surface.visual->SetContent(nullptr)) ||
-            FAILED(surface.composition->Commit())) {
-            surface.visual.Reset();
-            surface.compositionTarget.Reset();
-            surface.composition.Reset();
-        }
-        CloseHandle(event);
-        return failure;
-    }
-    surface.readyEvent = event;
-    surface.chain = std::move(paced);
-    // The host owns window mode and keyboard shortcuts.
-    device.factory->MakeWindowAssociation(surface.window, DXGI_MWA_NO_ALT_ENTER);
-    return JGE_OK;
+    return device.surfaceFactory.Get();
 }
 
 JgeStatus live(Surface &surface) noexcept {
@@ -102,36 +30,28 @@ JgeStatus live(Surface &surface) noexcept {
 }
 
 bool visible(const Surface &surface) noexcept {
-    return surface.chain && IsWindowVisible(surface.window) &&
+    return surface.image && IsWindowVisible(surface.window) &&
            !IsIconic(GetAncestor(surface.window, GA_ROOT));
 }
 
+// Suspension releases the drawing image. The composition surface stays in
+// the tree until the next frame replaces it, so nothing flashes meanwhile.
 void releaseBuffers(Surface &surface) noexcept {
     surface.target.Reset();
-    surface.frameWait.close();
-    if (surface.readyEvent) {
-        CloseHandle(surface.readyEvent);
-        surface.readyEvent = nullptr;
-    }
-    if (surface.chain) {
-        if (surface.visual) {
-            surface.visual->SetContent(nullptr);
-            surface.composition->Commit();
-        }
-        surface.chain.Reset();
-        // D3D11 defers deletion. Flush after releasing the chain so the host
-        // can recreate it on the same HWND. Ordinary frames never flush.
-        owner(surface).context->Flush();
-    }
+    surface.image.Reset();
     surface.width = surface.height = 0;
     surface.prepared = false;
-    surface.permit = false;
-    surface.backgroundSet = false;
 }
 }
 
 Surface::~Surface() {
-    releaseBuffers(*this);
+    frameWait.close();
+    if (node) {
+        composition::setContent(node, nullptr);
+        composition::detach(node);
+    }
+    shown.Reset();
+    if (readyEvent) CloseHandle(readyEvent);
 }
 
 void destroySurface(JgeSurface *surface) noexcept {
@@ -148,29 +68,28 @@ JgeStatus resize(JgeSurface &base, uint32_t width, uint32_t height) noexcept {
         releaseBuffers(surface);
         return JGE_OK;
     }
-    if (!surface.chain || width != surface.width || height != surface.height) {
-        if (surface.chain) {
-            // Pass completion unbinds the target. Release its view before
-            // requesting new back buffers from DXGI.
-            surface.target.Reset();
-            auto &device = owner(surface);
-            const auto result = surface.chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, swapFlags);
-            const auto resized = fromResult(result, device.native.Get());
-            if (resized != JGE_OK)
-                return resized;
-        } else {
-            const auto opened = open(surface, width, height);
-            if (opened != JGE_OK)
-                return opened;
-        }
-        surface.width = width;
-        surface.height = height;
+    if (surface.image && width == surface.width && height == surface.height)
+        return JGE_OK;
+    auto &device = owner(surface);
+    releaseBuffers(surface);
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+    auto result = device.native->CreateTexture2D(&desc, nullptr, &surface.image);
+    if (SUCCEEDED(result))
+        result = device.native->CreateRenderTargetView(surface.image.Get(), nullptr, &surface.target);
+    if (FAILED(result)) {
+        releaseBuffers(surface);
+        return fromResult(result, device.native.Get());
     }
-    if (!surface.target) {
-        const auto target = makeTarget(surface);
-        if (target != JGE_OK)
-            return target;
-    }
+    surface.width = width;
+    surface.height = height;
     return JGE_OK;
 }
 
@@ -206,8 +125,7 @@ JgeStatus queueFrameWake(JgeSurface *base, HWND window, UINT message, WPARAM tic
         return available;
     if (!visible(surface))
         return JGE_OCCLUDED;
-    // A caller that already owns a permit can be blocked inside Present or
-    // resizing. DXGI owes no new frame signal until a frame is submitted.
+    // A caller that already owns a permit can present without waiting.
     if (!surface.target || surface.permit || surface.frameWait.armed())
         return JGE_NOT_READY;
     return surface.frameWait.arm(surface.readyEvent, window, message, ticket);
@@ -223,7 +141,10 @@ void cancelFrameWake(JgeSurface *base) noexcept {
         surface.permit = true;
 }
 
-JgeStatus awaitFramePermit(JgeSurface *base, DWORD timeoutMs) noexcept {
+// A composition surface may be updated again before the compositor showed
+// the previous update: the next Commit replaces it atomically. A geometry
+// frame therefore takes its permit at once and never waits for the clock.
+JgeStatus awaitFramePermit(JgeSurface *base, DWORD) noexcept {
     auto &surface = *static_cast<Surface *>(base);
     if (const auto available = live(surface); available != JGE_OK)
         return available;
@@ -231,17 +152,11 @@ JgeStatus awaitFramePermit(JgeSurface *base, DWORD timeoutMs) noexcept {
         return JGE_OCCLUDED;
     if (!surface.target)
         return JGE_NOT_READY;
-    if (surface.permit)
-        return JGE_OK;
-    // A pool wait may already hold the grant; collect it rather than wait.
-    if (surface.frameWait.armed() && surface.frameWait.cancel()) {
+    if (!surface.permit) {
+        surface.frameWait.cancel();
+        WaitForSingleObject(surface.readyEvent, 0); // Consume a pending tick.
         surface.permit = true;
-        return JGE_OK;
     }
-    const auto result = WaitForSingleObject(surface.readyEvent, timeoutMs);
-    if (result != WAIT_OBJECT_0)
-        return result == WAIT_TIMEOUT ? JGE_NOT_READY : JGE_PLATFORM_ERROR;
-    surface.permit = true;
     return JGE_OK;
 }
 
@@ -250,15 +165,6 @@ JgeStatus clear(JgeSurface &base, JgeColor color) noexcept {
     if (available != JGE_OK)
         return available;
     auto &surface = static_cast<Surface &>(base);
-    if (!surface.transparent && (!surface.backgroundSet || surface.background.r != color.r ||
-        surface.background.g != color.g || surface.background.b != color.b)) {
-        // Fill a newly exposed strip during resize with this surface's paper.
-        const DXGI_RGBA paper{color.r, color.g, color.b, 1.f};
-        if (SUCCEEDED(surface.chain->SetBackgroundColor(&paper))) {
-            surface.background = color;
-            surface.backgroundSet = true;
-        }
-    }
     const float channels[]{color.r, color.g, color.b, color.a};
     owner(surface).context->ClearRenderTargetView(surface.target.Get(), channels);
     surface.prepared = true;
@@ -276,15 +182,47 @@ JgeStatus present(JgeSurface &base) noexcept {
     }
     if (!surface.prepared)
         return JGE_NOT_READY;
-    const auto result = surface.chain->Present(1, DXGI_PRESENT_DO_NOT_WAIT);
-    const auto presented = fromResult(result, owner(surface).native.Get());
-    if (presented != JGE_NOT_READY) {
-        surface.prepared = false;
-        // Occlusion can reject presentation without enqueuing a new frame.
-        if (presented != JGE_OCCLUDED)
-            surface.permit = false;
+    auto &device = owner(surface);
+    auto *surfaces = factory(device);
+    if (!surfaces)
+        return JGE_PLATFORM_ERROR;
+    if (!surface.node && !(surface.node = composition::attach(surface.window)))
+        return JGE_PLATFORM_ERROR;
+    // A new size needs a new composition surface. It replaces the old one in
+    // the same Commit as its first contents, so the window never shows an
+    // empty or stretched frame.
+    auto next = surface.shown;
+    const bool replaced = !next || surface.shownWidth != surface.width || surface.shownHeight != surface.height;
+    if (replaced) {
+        next.Reset();
+        const auto created = surfaces->CreateSurface(surface.width, surface.height, DXGI_FORMAT_B8G8R8A8_UNORM,
+            surface.transparent ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_IGNORE, &next);
+        if (FAILED(created))
+            return fromResult(created, device.native.Get());
     }
-    return presented;
+    ComPtr<ID3D11Texture2D> canvas;
+    POINT offset{};
+    auto result = next->BeginDraw(nullptr, IID_PPV_ARGS(&canvas), &offset);
+    if (FAILED(result))
+        return fromResult(result, device.native.Get());
+    device.context->CopySubresourceRegion(canvas.Get(), 0, UINT(offset.x), UINT(offset.y), 0,
+                                          surface.image.Get(), 0, nullptr);
+    canvas.Reset();
+    device.context->Flush();
+    result = next->EndDraw();
+    if (FAILED(result))
+        return fromResult(result, device.native.Get());
+    if (replaced) {
+        composition::setContent(surface.node, next.Get());
+        surface.shown = std::move(next);
+        surface.shownWidth = surface.width;
+        surface.shownHeight = surface.height;
+    }
+    composition::changed();
+    surface.prepared = false;
+    surface.permit = false;
+    composition::signalAfterComposition(surface.readyEvent);
+    return JGE_OK;
 }
 }
 
@@ -316,6 +254,10 @@ JgeStatus jge_win32_surface_create(JgeDevice *device, const JgeWin32SurfaceDesc 
                                                (flags & JGE_WIN32_SURFACE_TRANSPARENT) != 0));
     if (!surface)
         return JGE_OUT_OF_MEMORY;
+    // Signalled: the first frame may render at once (see Composition.h).
+    surface->readyEvent = CreateEventW(nullptr, FALSE, TRUE, nullptr);
+    if (!surface->readyEvent)
+        return JGE_PLATFORM_ERROR;
     const auto result = jge_surface_resize(surface.get(), desc->width, desc->height);
     if (result != JGE_OK)
         return result;

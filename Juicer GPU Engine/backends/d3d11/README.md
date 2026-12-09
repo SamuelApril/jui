@@ -1,20 +1,43 @@
 # Direct3D 11 backend
 
 `Device.cpp` creates a BGRA-capable device and its immediate context, then
-queries DXGI for adapter information and the associated factory. `Surface.cpp`
-owns a two-buffer BGRA8 DXGI flip chain. Clearing requires a frame-latency
-permit. The permit stays with a prepared frame if presentation is busy.
+queries DXGI for adapter information and the associated factory.
 
-Zero-size suspension releases the chain, view and event. A resize releases the
-old view before asking DXGI for new buffers. The immediate capacity check has
-a zero timeout. Backdrop surfaces bind their DirectComposition visual
-behind native child windows so a window's material stays out of its child
-slots. [DirectComposition window layers](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-idcompositiondesktopdevice-createtargetforhwnd).
+`Surface.cpp` draws each window frame into a private BGRA8 image. Present
+copies the image into the window's `IDCompositionSurface` (BeginDraw,
+CopySubresourceRegion, EndDraw). A new size creates a new composition surface
+that replaces the old one in the same commit as its first frame, so a window
+never shows an empty or stretched frame. Zero-size suspension releases the
+image and keeps the last composed surface until the next frame replaces it.
+
+`Composition.cpp` owns the thread's `IDCompositionDesktopDevice` and one visual
+per HWND on the path from a presenting window to its top-level window. A
+commit copies each window's client offset, clip, visibility and sibling
+z-order from the live HWNDs into the visuals, then calls `Commit` once. A
+surface update or visual change becomes visible only at that commit
+([composition surface](https://learn.microsoft.com/en-us/windows/win32/directcomp/composition-surface)),
+so JUI geometry frames (`jui_win32_geometry_begin/end`) defer the commit and
+publish window moves and repaints together. Outside a frame each present
+commits at once; a WinEvent hook re-commits when a registered window moves,
+resizes, shows, hides or changes z-order without repainting. Each top-level
+window gets a topmost target: the tree composes above child HWNDs. Content
+that renders itself joins the tree instead of presenting to a child HWND:
+`jge_win32_composition_content` shows a composition swap chain (the browser
+page) beneath a window's children and `jge_win32_composition_overlay` adds a
+visual above them (the phone shell). A target placed below child windows
+composed nothing in Juicer's composition-only shell window, though the same
+setup works in a minimal window.
+
+Composition surfaces have no frame-latency object. `readyEvent` emulates it:
+after each present a clock thread waits for the next DWM frame (`DwmFlush`)
+and signals the surface, so continuous rendering stays paced to the display.
+A geometry frame takes its permit at once: an update the compositor has not
+shown yet is replaced atomically by the next commit.
 
 For a blocked JUI frame, `FrameWait.cpp` registers a one-shot
 thread-pool wait. Its callback posts to the owner with the outcome. The owner
 adopts the consumed grant before rendering. Destruction drains the wait
-before closing the DXGI handle. The host supplies physical dimensions and
+before closing the event. The host supplies physical dimensions and
 handles device loss and buffer lifetime.
 
 `Resources.cpp` updates default buffers and sampled textures in command

@@ -7,15 +7,17 @@ libraries. The engine builds
 independently of the desktop.
 
 The first backend creates hardware and WARP devices, exposes adapter properties
-and provides a thread-owned D3D11 interop lease. A Win32 host can create a flip
-surface, clear the back buffer, present it and resize or suspend it. HWND flip
-chains keep the previous frame at its original pixel size while a resized
-frame is pending. The surface clear color fills the newly exposed area. With
-`JGE_WIN32_SURFACE_TRANSPARENT` the surface presents through one
-DirectComposition visual with premultiplied alpha, for windows created with
-`WS_EX_NOREDIRECTIONBITMAP` over a system backdrop. JBE uses
-JGE devices in the desktop build. The browser's Direct2D and swapchain code
-still owns its rendering and presentation.
+and provides a thread-owned D3D11 interop lease. A Win32 host can create a
+window surface, clear it, present it and resize or suspend it. Every window
+surface on a UI thread presents through one DirectComposition tree that
+mirrors the HWND tree (see [backends/d3d11](backends/d3d11/README.md)).
+Moving several panels and repainting them inside one JUI geometry frame
+therefore reaches the screen as one atomic update, as in Chrome's
+DirectComposition presenter. With `JGE_WIN32_SURFACE_TRANSPARENT` the surface
+keeps premultiplied alpha for windows over a system backdrop. Content that
+renders on its own joins the same tree through `jge_win32_composition_*`
+(jui.h): the embedded browser shows its composition swap chain there, and the
+mobile emulator adds its phone shell as an overlay.
 
 The render API handles vertex streams, R8 or BGRA8 textures, bounded partial
 uploads, precompiled pipelines, ordered scissored draws and reusable GPU
