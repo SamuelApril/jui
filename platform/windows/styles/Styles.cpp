@@ -61,6 +61,7 @@ int JuiWindow::publishStyles(JuiStylesheet *sheet) noexcept {
         styles->sheet = sheet;
         scene->theme(sheet);
         applyBackdrop();
+        applyRootFill();
         styles->interaction = styleInput(*this);
         styles->info.diagnostic = {};
         ++styles->info.generation;

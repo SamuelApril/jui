@@ -54,4 +54,7 @@ void signalAfterComposition(HANDLE event) noexcept;
 // Interop behind jge_win32_composition_content/overlay (jui.h).
 JgeStatus host(HWND window, IUnknown *content) noexcept;
 JgeStatus overlay(HWND window, IDCompositionVisual *visual) noexcept;
+// Solid fill beneath the whole tree of `window`'s top-level window; `pixel`
+// is a 1x1 composition surface (see jge_win32_surface_backdrop).
+JgeStatus backdrop(HWND window, IUnknown *pixel) noexcept;
 }

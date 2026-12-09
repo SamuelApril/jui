@@ -145,6 +145,9 @@ struct JuiWindow {
     void invalidate() noexcept;
     void interaction() noexcept;
     void applyBackdrop() noexcept;
+    // Theme window colour beneath the top-level window's composition tree.
+    void applyRootFill() noexcept;
+    uint64_t rootFill = ~0ull; // Last colour sent; ~0 before the first.
     void hoverTip(float x, float y, int32_t pixelX, int32_t pixelY) noexcept;
     void hideTip() noexcept;
     void focus(bool backwards) noexcept;

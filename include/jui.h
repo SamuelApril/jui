@@ -381,6 +381,11 @@ void *jge_win32_composition_device(void);
 JgeStatus jge_win32_composition_content(void *hwnd, void *content);
 JgeStatus jge_win32_composition_overlay(void *hwnd, void *visual);
 void jge_win32_composition_commit(void);
+/* Fill the surface's top-level window with one colour (0xRRGGBBAA, alpha
+   ignored) beneath everything presented in it. Area a window gains before
+   its content presents (a resize, a pane opening) shows this colour instead
+   of whatever is behind the window. The last call per window wins. */
+JgeStatus jge_win32_surface_backdrop(JgeSurface *surface, uint32_t rgba);
 
 /* JUI declarative views and native application services. */
 #define JUI_ABI_VERSION 1u

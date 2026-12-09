@@ -24,7 +24,13 @@ Before each commit the tree is reconciled with `SetParent` moves: a window
 created under one parent (a parked editor view, a tab dragged out to a frame)
 moves its visual under its current parent, or onto its own target when it
 became top level. Several surfaces may present to one window (one view per
-workspace); the last to present owns its content. Each top-level
+workspace); the last to present owns its content. A top-level window's
+visual is not clipped and carries a backdrop beneath its whole tree
+(`jge_win32_surface_backdrop`, a 1x1 surface in the theme window colour
+scaled to cover the window), so area a resize exposes before content
+presents shows the theme colour rather than whatever is behind the window
+(those windows have no redirection bitmap). JUI windows that fill their
+top-level window supply it from `--window`. Each top-level
 window gets a topmost target: the tree composes above child HWNDs. Content
 that renders itself joins the tree instead of presenting to a child HWND:
 `jge_win32_composition_content` shows a composition swap chain (the browser

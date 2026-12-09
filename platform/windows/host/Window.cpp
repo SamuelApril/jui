@@ -202,6 +202,7 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
             return windowStatus(result);
         resize();
         syncStyles();
+        applyRootFill();
         if (status == JUI_OK) {
             ShowWindow(handle, parent ? SW_SHOWNA : SW_SHOWNORMAL);
             invalidate();

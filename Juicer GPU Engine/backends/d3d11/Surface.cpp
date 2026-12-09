@@ -269,3 +269,46 @@ JgeStatus jge_win32_surface_create(JgeDevice *device, const JgeWin32SurfaceDesc 
     *out = surface.release();
     return JGE_OK;
 }
+
+// Fill the top-level window behind `base` with one colour (0xRRGGBBAA,
+// alpha ignored) beneath every presented surface. Area the window gains
+// before its content presents then shows this colour instead of whatever
+// is behind the window (top-level JUI windows have no redirection bitmap).
+JgeStatus jge_win32_surface_backdrop(JgeSurface *base, uint32_t rgba) {
+    if (!base)
+        return JGE_INVALID_ARGUMENT;
+    auto &surface = static_cast<jge::d3d11::Surface &>(*base);
+    auto &device = *static_cast<jge::d3d11::Device *>(surface.device);
+    if (jge::d3d11::status(device) != JGE_OK)
+        return JGE_DEVICE_LOST;
+    auto *surfaces = jge::d3d11::factory(device);
+    if (!surfaces)
+        return JGE_PLATFORM_ERROR;
+    Microsoft::WRL::ComPtr<IDCompositionSurface> pixel;
+    auto result = surfaces->CreateSurface(1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_IGNORE, &pixel);
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    POINT offset{};
+    if (SUCCEEDED(result))
+        result = pixel->BeginDraw(nullptr, IID_PPV_ARGS(&texture), &offset);
+    if (FAILED(result))
+        return jge::d3d11::fromResult(result, device.native.Get());
+    // Copy from an immutable 1x1 texture: the composition surface may be a
+    // region of a larger atlas, so only that pixel is written.
+    const uint32_t bgra = (rgba >> 8 & 255) | (rgba >> 16 & 255) << 8 | (rgba >> 24 & 255) << 16 | 0xff000000u;
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = desc.Height = desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    const D3D11_SUBRESOURCE_DATA data{&bgra, sizeof(bgra), sizeof(bgra)};
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> colour;
+    result = device.native->CreateTexture2D(&desc, &data, &colour);
+    if (SUCCEEDED(result))
+        device.context->CopySubresourceRegion(texture.Get(), 0, UINT(offset.x), UINT(offset.y), 0, colour.Get(), 0, nullptr);
+    texture.Reset();
+    const auto ended = pixel->EndDraw();
+    if (FAILED(result) || FAILED(ended))
+        return jge::d3d11::fromResult(FAILED(result) ? result : ended, device.native.Get());
+    return jge::d3d11::composition::backdrop(surface.window, pixel.Get());
+}

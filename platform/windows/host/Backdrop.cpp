@@ -66,3 +66,17 @@ void JuiWindow::applyBackdrop() noexcept {
         }
     }
 }
+
+// Area a top-level window gains during a resize is composed before its
+// content presents at the new size. Without a redirection bitmap that area
+// would show whatever is behind the window; a fill in the window colour
+// under the whole tree shows the theme instead. The window that fills the
+// top-level window (itself, or the shell's content window) supplies it.
+void JuiWindow::applyRootFill() noexcept {
+    if (!handle || !surface || transparent) return;
+    const auto root = GetAncestor(handle, GA_ROOT);
+    if (root != handle && GetParent(handle) != root) return;
+    const uint32_t colour = view.palette.window;
+    if (rootFill == colour) return;
+    if (jge_win32_surface_backdrop(surface, colour) == JGE_OK) rootFill = colour;
+}

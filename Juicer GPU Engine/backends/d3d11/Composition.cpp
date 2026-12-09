@@ -21,6 +21,10 @@ struct Node {
     Node *parent = nullptr;
     ComPtr<IDCompositionVisual2> visual, content;
     ComPtr<IDCompositionVisual> overlay;
+    // Top-level windows: a solid fill beneath everything, scaled to cover the
+    // window, so area the window gains before its content presents (a
+    // resize, a newly shown pane) shows the theme colour instead of nothing.
+    ComPtr<IDCompositionVisual2> backdrop;
     ComPtr<IDCompositionTarget> target; // Top-level windows only.
     std::vector<Node *> children;       // Nodes of child windows.
     std::vector<Node *> shown;          // Child visuals in the tree, bottom to top.
@@ -77,8 +81,10 @@ void refresh(Node &node) noexcept {
     if (client.right != node.width || client.bottom != node.height) {
         node.width = client.right;
         node.height = client.bottom;
-        // A window's pixels and its children stay inside its client area.
-        node.visual->SetClip(D2D_RECT_F{0, 0, float(node.width), float(node.height)});
+        // A child's pixels and children stay inside its client area. A
+        // top-level visual is not clipped: DWM bounds it by the window, and
+        // its backdrop must reach area the window gained before this commit.
+        if (node.parent) node.visual->SetClip(D2D_RECT_F{0, 0, float(node.width), float(node.height)});
     }
     // Windows lists children top to bottom; visuals are added bottom to top.
     std::vector<Node *> wanted;
@@ -194,12 +200,23 @@ void reconcile() noexcept {
     std::vector<HWND> previous;
     for (auto &entry : r.nodes) {
         auto &node = *entry.second;
-        if (!IsWindow(node.window)) continue;
+        if (!IsWindow(node.window)) {
+            // A destroyed top-level window's backdrop holds its node; drop it.
+            if (node.backdrop) moved.push_back(&node);
+            continue;
+        }
         const HWND actual = isChild(node.window) ? GetAncestor(node.window, GA_PARENT) : nullptr;
         if (actual != (node.parent ? node.parent->window : nullptr)) moved.push_back(&node);
     }
     auto *dc = r.device.Get();
     for (auto *node : moved) {
+        if (!IsWindow(node->window)) {
+            node->visual->RemoveVisual(node->backdrop.Get());
+            node->backdrop.Reset();
+            --node->users;
+            previous.push_back(node->window);
+            continue;
+        }
         if (node->parent) previous.push_back(node->parent->window);
         unlink(*node);
         node->x = node->y = LONG_MIN;
@@ -295,6 +312,27 @@ JgeStatus host(HWND window, IUnknown *content) noexcept {
         node->hosted = true;
     }
     setContent(node, content);
+    changed();
+    return JGE_OK;
+}
+
+JgeStatus backdrop(HWND window, IUnknown *pixel) noexcept {
+    const auto root = GetAncestor(window, GA_ROOT);
+    auto *node = root ? find(root) : nullptr;
+    if (!node || !node->backdrop) {
+        // The backdrop counts as one user of the root node until the window
+        // is destroyed (reconcile releases it).
+        if (!root || !(node = attach(root))) return JGE_PLATFORM_ERROR;
+        auto *dc = device();
+        if (!dc || FAILED(dc->CreateVisual(&node->backdrop))) {
+            detach(node);
+            return JGE_PLATFORM_ERROR;
+        }
+        // A 1x1 pixel scaled past any monitor; the window bounds it.
+        node->backdrop->SetTransform(D2D_MATRIX_3X2_F{65536.f, 0, 0, 65536.f, 0, 0});
+        node->visual->AddVisual(node->backdrop.Get(), FALSE, node->content.Get());
+    }
+    node->backdrop->SetContent(pixel);
     changed();
     return JGE_OK;
 }
