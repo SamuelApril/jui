@@ -108,3 +108,9 @@ owner (raw WinRT ABI through WRL; agile frame-arrived delegate that only posts
 `captureWake`). `JuiWindow::updateBehind` copies the owner pixels under the
 dialog's client area into a client-sized texture before each render, and the
 scene's liquid slab refracts it. Requested by `window { backdrop: liquid; }`.
+
+Dragging empty glass (no control under the pointer) moves a liquid dialog:
+the window follows the captured pointer and keeps its offset from the
+centered position, clamped inside the owner, when the owner moves or resizes.
+`jui_glass_tuning` scales the slab's tint, frost radius, refraction and rim
+light for the whole process; liquid windows use it from their next arrangement.

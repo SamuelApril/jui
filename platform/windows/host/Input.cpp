@@ -258,6 +258,7 @@ bool JuiWindow::routeInput(const JuiInputEvent &event) noexcept {
         interaction();
         return true;
     case JUI_INPUT_POINTER_MOVE: {
+        if (movingDialog) { moveDialog(); return true; }
         const auto x = float(event.data.pointer.x) / scale, y = float(event.data.pointer.y) / scale;
         if (draggingScroll < view.nodes.size()) {
             const auto &node = view.nodes[draggingScroll];
@@ -319,6 +320,11 @@ bool JuiWindow::routeInput(const JuiInputEvent &event) noexcept {
             return true;
         }
         const auto target = hitControl(view, x, y);
+        // Empty glass moves a liquid dialog, the way a title bar would.
+        if (target == none && liquid && kind == JUI_INPUT_POINTER_DOWN) {
+            beginDialogMove();
+            return true;
+        }
         const bool alreadyFocused = keyboardFocus;
         if (target != none) {
             hovered = mouseDown = focused = target;
@@ -337,6 +343,7 @@ bool JuiWindow::routeInput(const JuiInputEvent &event) noexcept {
     }
     case JUI_INPUT_POINTER_UP: {
         if (event.data.pointer.button != JUI_BUTTON_LEFT) return false;
+        if (movingDialog) { endDialogMove(); return true; }
         const auto pressed = mouseDown;
         const bool activate = std::exchange(tableDoubleClick, false);
         const auto tab = std::exchange(pressedTab, none);
@@ -369,6 +376,7 @@ bool JuiWindow::routeInput(const JuiInputEvent &event) noexcept {
         return true;
     case JUI_INPUT_CAPTURE_LOST:
         if (event.data.pointer.id) return false;
+        if (movingDialog) endDialogMove();
         draggingScroll = none;
         mouseDown = none;
         pressedTab = none;

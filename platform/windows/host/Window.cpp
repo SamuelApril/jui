@@ -135,10 +135,45 @@ bool JuiWindow::dialogBounds(RECT &out) const noexcept {
     const LONG roomY = std::max(1L, client.bottom - client.top - 2 * margin);
     const LONG w = std::min(roomX, LONG(pixels(std::max({180.f, size.width, minimum.width}), dpi)));
     const LONG h = std::min(roomY, LONG(pixels(std::max({120.f, size.height, minimum.height}), dpi)));
-    const LONG x = client.left + (client.right - client.left - w) / 2;
-    const LONG y = client.top + (client.bottom - client.top - h) / 2;
+    // Centered, then moved by the user's drag, kept inside the owner.
+    const LONG cx = client.left + (client.right - client.left - w) / 2;
+    const LONG cy = client.top + (client.bottom - client.top - h) / 2;
+    const LONG x = std::clamp(cx + dialogOffset.x, client.left, std::max(client.left, client.right - w));
+    const LONG y = std::clamp(cy + dialogOffset.y, client.top, std::max(client.top, client.bottom - h));
     out = {x, y, x + w, y + h};
     return true;
+}
+
+// Drag a liquid dialog by its glass. The pointer is captured and the window
+// follows it; on release the position is kept relative to the centered one,
+// so the dialog stays there when the owner moves or resizes.
+void JuiWindow::beginDialogMove() noexcept {
+    RECT now{};
+    if (!GetCursorPos(&moveGrab) || !GetWindowRect(handle, &now)) return;
+    moveOrigin = {now.left, now.top};
+    movingDialog = true;
+    SetCapture(handle);
+}
+
+void JuiWindow::moveDialog() noexcept {
+    POINT at{};
+    if (!movingDialog || !GetCursorPos(&at)) return;
+    SetWindowPos(handle, nullptr, moveOrigin.x + at.x - moveGrab.x, moveOrigin.y + at.y - moveGrab.y, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+void JuiWindow::endDialogMove() noexcept {
+    if (!movingDialog) return;
+    movingDialog = false;
+    if (GetCapture() == handle) ReleaseCapture();
+    const POINT before = dialogOffset;
+    dialogOffset = {};
+    RECT centered{}, now{};
+    if (dialogBounds(centered) && GetWindowRect(handle, &now))
+        dialogOffset = {now.left - centered.left, now.top - centered.top};
+    else
+        dialogOffset = before;
+    fitOwnerOverlay();   // Keeps it inside the owner.
 }
 
 void JuiWindow::fitOwnerOverlay() noexcept {
@@ -1040,6 +1075,10 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         break;
     case WM_EXITSIZEMOVE:
         self->sizingLoop = false;
+        break;
+    case WM_MOVE:
+        // A liquid dialog shows what is under it: moving changes that.
+        if (self->ownerCapture) self->invalidate();
         break;
     case WM_SIZE: {
         if (word == SIZE_MINIMIZED) {

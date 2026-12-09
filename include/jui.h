@@ -1801,6 +1801,16 @@ int jui_win32_open_overlay(const JuiWin32Window *desc, uint32_t scrim_rgba, JuiW
    jui_window_size (else the measured content), clamped to the owner. Without a
    visible owner it opens as jui_win32_open does. Pair with jui_win32_modal. */
 int jui_win32_open_dialog(const JuiWin32Window *desc, JuiWindow **out);
+/* Tuning for liquid-glass windows (`window { backdrop: liquid; }`), for the
+   whole process. tint scales the sheet's tint strength (0 clear .. 2), frost
+   is the body's blur radius in dp (0 .. 64), refraction scales how far the rim
+   bends what is behind (0 .. 2) and light scales the rim highlights (0 .. 2).
+   Liquid windows use it from their next arrangement. */
+typedef struct JuiGlassTuning {
+    uint32_t size;
+    float tint, frost, refraction, light;
+} JuiGlassTuning;
+void jui_glass_tuning(const JuiGlassTuning *tuning);
 void jui_win32_raise(JuiWindow *window);
 int jui_win32_title(JuiWindow *, const char *utf8);
 typedef struct JuiWindowPlacement {

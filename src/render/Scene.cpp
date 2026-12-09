@@ -263,6 +263,11 @@ void Scene::glass(Rect box, const Node &node, float radius, float opacity) {
     }
 }
 
+namespace {
+// Process-wide liquid-glass tuning (jui_glass_tuning), read on the UI thread.
+JuiGlassTuning glassTuning{sizeof(JuiGlassTuning), 1, 24, 1, 1};
+}
+
 // The liquid window's slab: a contact shadow, then clear glass over the whole
 // window less its margin. Its middle is frosted and tinted just enough for
 // dialog text to read over any workspace; its rim stays clear and bends what
@@ -279,15 +284,18 @@ void Scene::slab(Color tint) {
     node.backdrop = Backdrop::glass;
     node.backdropRadius = 0;
     node.hasBackground = true;
-    node.background = tint;
+    const float strength = std::clamp(float(tint & 255) * glassTuning.tint, 0.f, 255.f);
+    node.background = (tint & ~Color(255)) | Color(std::lround(strength));
     const auto first = Index(vertices.size());
     glass(box, node, slabRadius, 1);
     if (!layers.empty() && layers.back().first == first) {
-        layers.back().frosted = true;      // A blurred body under a clear rim.
-        layers.back().radius = 24;
+        layers.back().frosted = glassTuning.frost > 0;  // A blurred body under a clear rim.
+        layers.back().radius = glassTuning.frost;
     }
+    const auto light = uint8_t(std::clamp(140.f * glassTuning.light, 0.f, 255.f));
     for (auto v = first; v < vertices.size(); ++v) {
-        vertices[v].extraX = std::min(30.f, std::min(box.width, box.height) * .25f);
+        vertices[v].border[3] = light;
+        vertices[v].extraX = std::min(30.f, std::min(box.width, box.height) * .25f) * glassTuning.refraction;
         vertices[v].extraY = std::min(34.f, slabRadius * 1.3f);
     }
 }
@@ -988,4 +996,13 @@ JgeStatus Scene::render(JgeSurface *surface) noexcept {
     const auto present = passOf(&copy, 1);
     return jge_surface_render(surface, &present);
 }
+}
+
+void jui_glass_tuning(const JuiGlassTuning *tuning) {
+    if (!tuning || tuning->size < sizeof(JuiGlassTuning)) return;
+    auto &t = jui::glassTuning;
+    t.tint = std::clamp(tuning->tint, 0.f, 2.f);
+    t.frost = std::clamp(tuning->frost, 0.f, 64.f);
+    t.refraction = std::clamp(tuning->refraction, 0.f, 2.f);
+    t.light = std::clamp(tuning->light, 0.f, 2.f);
 }

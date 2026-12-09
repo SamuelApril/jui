@@ -145,6 +145,16 @@ struct JuiWindow {
     uint32_t behindWidth = 0, behindHeight = 0;
     static constexpr UINT captureWake = WM_APP + 0x95;
     bool liquid = false;
+    // Where the user dragged a liquid dialog, from its centered position
+    // over the owner, in physical pixels; it follows the owner from there.
+    POINT dialogOffset{};
+    // A drag of the glass in progress: the pointer's screen position and the
+    // window's top-left when it started.
+    bool movingDialog = false;
+    POINT moveGrab{}, moveOrigin{};
+    void beginDialogMove() noexcept;
+    void moveDialog() noexcept;
+    void endDialogMove() noexcept;
     void updateBehind() noexcept;
     void releaseBehind() noexcept;
 
