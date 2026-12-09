@@ -1,4 +1,5 @@
 #pragma once
+#include "OwnerCapture.h"
 
 #include <windows.h>
 #include <oleacc.h>
@@ -136,6 +137,16 @@ struct JuiWindow {
     bool geometryWakePosted = false;
     bool sizingLoop = false; // Between WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE.
     static constexpr UINT geometryWake = WM_APP + 0x94;
+    // Liquid glass (`window { backdrop: liquid; }` on an in-window dialog):
+    // a live capture of the owner and the client-sized copy of what lies
+    // under this window, which the scene's glass slab refracts.
+    std::unique_ptr<jui::OwnerCapture> ownerCapture;
+    JgeTexture *behind = nullptr;
+    uint32_t behindWidth = 0, behindHeight = 0;
+    static constexpr UINT captureWake = WM_APP + 0x95;
+    bool liquid = false;
+    void updateBehind() noexcept;
+    void releaseBehind() noexcept;
 
     ~JuiWindow();
     int open(const wchar_t *title, const JgeRect *region = nullptr) noexcept;

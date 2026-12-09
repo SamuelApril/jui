@@ -86,7 +86,7 @@ values. It writes RRGGBBAA only if the input is valid.
 | `border` | `<width> <color>` in either order, or `none`; drawn inside the shape over the fill | every item |
 | `shadow` | `<x> <y> <blur> [<spread>] <color>` or `none`; one CSS box shadow, never painted under the item itself | every item |
 | `opacity` | `0` to `1` or a percentage; multiplies the item and its descendants | every item |
-| `backdrop` | `blur(<dp>)`, `glass`, `glass(<dp>)` or `none`; blurs what is drawn behind the item. `glass` adds edge refraction, slight dispersion and a specular rim. `background` becomes the tint. | containers, rows, columns, grids, sections |
+| `backdrop` | `blur(<dp>)`, `glass`, `glass(<dp>)` or `none`. `blur` frosts what is drawn behind the item. `glass` is clear liquid glass: a squircle-rimmed lens that refracts the sharp backdrop (Snell's law, six-wavelength dispersion), reflects it at the rim (Schlick Fresnel) and adds GGX highlights and a rim caustic; `glass(<dp>)` frosts the backdrop first. `background` becomes the tint. | containers, rows, columns, grids, sections |
 | `font-size` | `6dp` to `96dp` | text-bearing items |
 | `font-weight` | `100` to `900`, `normal`, `medium`, `semibold`, `bold` | text-bearing items |
 | `font` | `ui` (the system UI face) or `mono` | text-bearing items |
@@ -124,7 +124,7 @@ window { backdrop: mica; background: #14161c99; }   /* translucent: the material
 ```
 
 `window` is the top-level window itself. It accepts `background`, the surface
-behind every item, and `backdrop: mica | acrylic | tabbed | none`, the
+behind every item, and `backdrop: mica | acrylic | tabbed | liquid | liquid(<dp>) | none`, the
 Windows 11 system materials (DWMWA_SYSTEMBACKDROP_TYPE, build 22621 and
 later). Mica tints the window with the desktop wallpaper, Acrylic is a live
 frosted view of what is behind the window, and tabbed is the stronger Mica
@@ -298,6 +298,17 @@ without relayout.
 
 **Typography.** Labels are keyed by a `Font` (size, weight, family) instead of a
 control kind; DirectWrite formats are cached in a bounded set of 32.
+
+**Liquid windows.** `window { backdrop: liquid(26dp); background: #11121488; }`
+turns an in-window dialog (`jui_win32_open_dialog`) into one floating slab of
+clear liquid glass with that corner radius. The host captures the owner window
+with Windows Graphics Capture on JUI's Direct3D 11 device (two owner-sized
+frame buffers, released with the window; no cursor or capture border) and
+copies what lies under the dialog before each render. The slab draws a contact
+shadow in an 18dp margin, a frosted body from the dual-filter pyramid tinted
+with `background` for legibility, and a clear refracting rim over it; the
+dialog's content is laid out inside the slab. Other windows treat `liquid` as
+no material. Without Windows Graphics Capture the slab shows its tint.
 
 **Layout.** `layout: stack` layers children in one box (like SwiftUI's ZStack or
 a CSS grid area), which is what makes glass over content possible in a flow

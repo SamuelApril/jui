@@ -80,6 +80,7 @@ target_sources(JuicerNativeUI PRIVATE
     src/render/GlyphAtlas.cpp
     platform/windows/host/Window.cpp
     platform/windows/host/Backdrop.cpp
+    platform/windows/host/OwnerCapture.cpp
     platform/windows/host/Pages.cpp
     platform/windows/host/Frame.cpp
     platform/windows/controls/Choice.cpp
@@ -151,7 +152,7 @@ target_sources(JuicerNativeUI PRIVATE
     platform/windows/shell/ShellArtwork.cpp
     platform/windows/shell/ShellAccessibility.cpp)
 target_compile_definitions(JuicerNativeUI PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(JuicerNativeUI PRIVATE d2d1 d3d11 dwrite user32 gdi32 oleacc oleaut32 ole32 shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme)
+target_link_libraries(JuicerNativeUI PRIVATE d2d1 d3d11 dxgi runtimeobject dwrite user32 gdi32 oleacc oleaut32 ole32 shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme)
 set(shape_includes "${CMAKE_CURRENT_SOURCE_DIR}/src/render/TextCoverage.hlsli;${CMAKE_CURRENT_SOURCE_DIR}/src/render/Shapes.hlsli")
 jge_dxbc_header(JuicerNativeUI src/render/Painter.hlsl JuiPainter_vs jui_painter_vs vs_4_0 vertexMain "${shape_includes}")
 jge_dxbc_header(JuicerNativeUI src/render/Painter.hlsl JuiPainter_ps jui_painter_ps ps_4_0 fragmentMain "${shape_includes}")

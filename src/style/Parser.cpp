@@ -212,7 +212,9 @@ void setValue(StyleValues &out, uint32_t property, std::string_view value, size_
     case backdropProperty: {
         std::string_view arguments;
         if (value == "none") { out.backdrop = Backdrop::none; out.backdropRadius = 0; }
-        else if (value == "glass") { out.backdrop = Backdrop::glass; out.backdropRadius = 24; }
+        // Bare glass is clear liquid glass: a sharp, refracted backdrop. glass(<dp>)
+        // frosts it first with a blur of that radius.
+        else if (value == "glass") { out.backdrop = Backdrop::glass; out.backdropRadius = 0; }
         else if (function(value, "glass", arguments)) {
             out.backdrop = Backdrop::glass;
             out.backdropRadius = length(arguments, position, false, false, 128);
@@ -444,12 +446,16 @@ public:
             if (name == "background") {
                 sheet.windowBackground = color(text, entry.at);
                 sheet.hasWindowBackground = true;
+            } else if (std::string_view arguments; text == "liquid" || function(text, "liquid", arguments)) {
+                // liquid or liquid(<radius>): a floating glass slab.
+                sheet.windowBackdrop = WindowBackdrop::liquid;
+                sheet.windowRadius = text == "liquid" ? 26.f : length(arguments, entry.at, false, false, 256);
             } else {
                 struct Named { const char *name; WindowBackdrop material; };
                 constexpr Named names[]{{"none", WindowBackdrop::none}, {"mica", WindowBackdrop::mica},
                     {"acrylic", WindowBackdrop::acrylic}, {"tabbed", WindowBackdrop::tabbed}};
                 const auto found = std::find_if(std::begin(names), std::end(names), [&](const Named &n) { return text == n.name; });
-                if (found == std::end(names)) throw Failure{entry.at, "window backdrop takes none, mica, acrylic or tabbed"};
+                if (found == std::end(names)) throw Failure{entry.at, "window backdrop takes none, mica, acrylic, tabbed, liquid or liquid(<dp>)"};
                 sheet.windowBackdrop = found->material;
             }
         }

@@ -18,7 +18,8 @@ JuiTextRenderParams jui::monitorText(HWND window) noexcept {
     if (jui_win32_text_parameters(window, &text) != JGE_OK) text = {};
     return text;
 }
-namespace jui { WindowBackdrop requestedBackdrop(const JuiWindow &window) noexcept; }
+namespace jui { WindowBackdrop requestedBackdrop(const JuiWindow &window) noexcept;
+                float requestedLiquidRadius(const JuiWindow &window) noexcept; }
 
 using jui::none;
 using jui::monitorText;
@@ -122,7 +123,13 @@ bool JuiWindow::dialogBounds(RECT &out) const noexcept {
     // The declared opening size (jui_window_size), else the measured content,
     // never below the requested minimum and never past the owner's client.
     const auto dpi = GetDpiForWindow(topOwner);
-    const auto size = view.opening.width ? view.opening : preferred;
+    auto size = view.opening.width ? view.opening : preferred;
+    // A liquid slab's shadow margin surrounds the declared size; the measured
+    // size already includes it.
+    if (view.opening.width && scene) {
+        size.width += 2 * scene->liquidMargin();
+        size.height += 2 * scene->liquidMargin();
+    }
     const LONG margin = MulDiv(16, int(dpi), 96);
     const LONG roomX = std::max(1L, client.right - client.left - 2 * margin);
     const LONG roomY = std::max(1L, client.bottom - client.top - 2 * margin);
@@ -149,9 +156,15 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
         if (const auto result = acquireGraphics(graphics); result != JGE_OK)
             return result == JGE_PLATFORM_ERROR ? JUI_GPU_UNAVAILABLE : windowStatus(result);
         scene = std::make_unique<jui::Scene>(*graphics);
+        // Liquid glass belongs to in-window dialogs, which have something
+        // behind them to refract; any other window treats it as no material.
+        const auto requested = jui::requestedBackdrop(*this);
+        liquid = ownerDialog && requested == jui::WindowBackdrop::liquid;
+        if (liquid) scene->liquidWindow(jui::requestedLiquidRadius(*this), 18);
         // A system material needs a transparent surface from the start.
         transparent = overlayScrim.has_value() ||
-            (!parent && !popup && jui::requestedBackdrop(*this) != jui::WindowBackdrop::none);
+            (!parent && !popup && requested != jui::WindowBackdrop::none &&
+             (requested != jui::WindowBackdrop::liquid || liquid));
         scene->transparent(transparent);
         scene->clearWith(overlayScrim);
         scene->animations(jui::systemAnimations());
@@ -216,8 +229,9 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
             const BOOL dark = TRUE;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
             if (ownerDialog) {
-                // Windows 11 rounds and shadows the captionless card.
-                const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+                // Windows 11 rounds and shadows the captionless card. A liquid
+                // slab draws its own shape and shadow, so DWM adds neither.
+                const DWM_WINDOW_CORNER_PREFERENCE corners = liquid ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
                 DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
             }
             applyBackdrop();
@@ -229,6 +243,8 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
                                        transparent ? uint32_t(JGE_WIN32_SURFACE_TRANSPARENT) : 0u};
         if (const auto result = jge_win32_surface_create(graphics->device, &desc, &surface); result != JGE_OK)
             return windowStatus(result);
+        if (liquid)
+            ownerCapture = jui::OwnerCapture::start(topOwner, hwnd, captureWake, graphics->device);
         resize();
         syncStyles();
         applyRootFill();
@@ -825,6 +841,26 @@ void JuiWindow::resizeClient(bool showing) noexcept {
     }
 }
 
+// The client-sized copy of the owner under a liquid window, refreshed before
+// each render. A failed copy leaves the last one, or none, behind the glass.
+void JuiWindow::updateBehind() noexcept {
+    if (!behind || behindWidth != width || behindHeight != height) {
+        releaseBehind();
+        const JgeTextureDesc desc{sizeof(desc), JGE_ABI_VERSION, width, height, JGE_TEXTURE_BGRA8_UNORM};
+        if (jge_target_create(graphics->device, &desc, &behind) != JGE_OK) { behind = nullptr; return; }
+        behindWidth = width;
+        behindHeight = height;
+    }
+    scene->behindWindow(ownerCapture->copyUnder(handle, behind) ? behind : nullptr);
+}
+
+void JuiWindow::releaseBehind() noexcept {
+    if (scene) scene->behindWindow(nullptr);
+    if (behind) jge_texture_destroy(behind);
+    behind = nullptr;
+    behindWidth = behindHeight = 0;
+}
+
 void JuiWindow::paint() noexcept {
     jui::perf::Scope timing(jui::perf::Phase::windowPaint);
     if (!surface || status != JUI_OK || !width || !height)
@@ -839,6 +875,7 @@ void JuiWindow::paint() noexcept {
     // the old contents without waiting for a second permit.
     if (dirty)
         prepared = false;
+    if (dirty && ownerCapture) updateBehind();
     // A running transition rebuilds the scene at this frame's time. Frames
     // are paced by the swap chain, so this costs one arrangement per refresh
     // only while something moves; a settled window renders nothing.
@@ -917,6 +954,13 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         if (self->command && word == self->commandTicket)
             try { self->command(self->state, uintptr_t(param)); } catch (...) {}
         return 0;
+    case captureWake:
+        // The owner changed under the glass: repaint from the new frame.
+        if (self->ownerCapture) {
+            self->ownerCapture->frameHandled();
+            self->invalidate();
+        }
+        return 0;
     case geometryWake:
         self->geometryWakePosted = false;
         if (self->resizePending && !self->placingSlots && !self->resizingClient)
@@ -931,6 +975,8 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         self->styles.reset();
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         self->detachAccessibility();
+        self->ownerCapture.reset();
+        self->releaseBehind();
         if (self->surface)
             jge_surface_destroy(self->surface);
         self->surface = nullptr;

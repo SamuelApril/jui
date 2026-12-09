@@ -100,3 +100,11 @@ The form host can report the focused text input client rectangle without changin
 
 Overflowing table cell tooltips are anchored to the visible cell and
 dismissed when scrolling or rebuilding the model.
+
+## Liquid-glass dialogs
+
+`OwnerCapture` keeps a live Windows Graphics Capture of an in-window dialog's
+owner (raw WinRT ABI through WRL; agile frame-arrived delegate that only posts
+`captureWake`). `JuiWindow::updateBehind` copies the owner pixels under the
+dialog's client area into a client-sized texture before each render, and the
+scene's liquid slab refracts it. Requested by `window { backdrop: liquid; }`.

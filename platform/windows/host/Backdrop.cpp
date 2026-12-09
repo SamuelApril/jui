@@ -26,6 +26,12 @@ WindowBackdrop requestedBackdrop(const JuiWindow &window) noexcept {
     return sheet ? sheet->windowBackdrop : WindowBackdrop::none;
 }
 
+// The liquid window's slab radius (dp), or 0 when the sheet asks for none.
+float requestedLiquidRadius(const JuiWindow &window) noexcept {
+    const JuiStylesheet *sheet = window.styles && window.styles->sheet ? window.styles->sheet : jui_theme_get();
+    return sheet && sheet->windowBackdrop == WindowBackdrop::liquid ? sheet->windowRadius : 0.f;
+}
+
 // Windows "Animation effects" (Accessibility > Visual effects). Off means
 // JSS transitions jump straight to their end.
 bool systemAnimations() noexcept {
@@ -51,7 +57,8 @@ void JuiWindow::applyBackdrop() noexcept {
     const auto wanted = jui::requestedBackdrop(*this);
     if (wanted == material) return;
     material = wanted;
-    int type = backdropTypes[size_t(wanted)];
+    // A liquid window draws its own glass; DWM adds no material under it.
+    int type = wanted == jui::WindowBackdrop::liquid ? backdropTypes[0] : backdropTypes[size_t(wanted)];
     const bool applied = SUCCEEDED(DwmSetWindowAttribute(handle, systemBackdropAttribute, &type, sizeof(type)));
     if (transparent) {
         // The sheet of glass covers the client area so DWM draws the material

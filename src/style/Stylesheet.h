@@ -81,6 +81,7 @@ struct JuiStylesheet {
     // The window rule's system material. A window chooses its transparent
     // surface when it opens, so a material added later reaches only the frame.
     jui::WindowBackdrop windowBackdrop = jui::WindowBackdrop::none;
+    float windowRadius = 0;  // Corner radius of a liquid window's glass slab.
     // The window rule's background: the surface behind every item, which may
     // be translucent over a material. Separate from the --window palette role,
     // which controls also use (check marks, glass tint) and which stays opaque.

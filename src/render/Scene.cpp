@@ -40,7 +40,7 @@ constexpr float shapeMode = 0, checkMode = -1, shadowMode = -2, glassMode = -3;
 }
 
 Graphics::~Graphics() {
-    for (auto *item : {pipeline, lcdPipeline, glassPipeline, downPipeline, upPipeline, copyPipeline})
+    for (auto *item : {pipeline, lcdPipeline, glassPipeline, downPipeline, upPipeline, copyPipeline, overPipeline})
         if (item) jge_pipeline_destroy(item);
     if (device)
         jge_device_release(device);
@@ -83,11 +83,12 @@ JgeStatus Graphics::open() noexcept {
         if (jge_pipeline_create(device, &desc, &out) != JGE_OK) out = nullptr;
     };
     effect(jui_copy_ps, sizeof(jui_copy_ps), JGE_BLEND_REPLACE, JGE_FILTER_NEAREST, copyPipeline);
+    effect(jui_copy_ps, sizeof(jui_copy_ps), JGE_BLEND_PREMULTIPLIED, JGE_FILTER_NEAREST, overPipeline);
     effect(jui_blur_down_ps, sizeof(jui_blur_down_ps), JGE_BLEND_REPLACE, JGE_FILTER_LINEAR, downPipeline);
     effect(jui_blur_up_ps, sizeof(jui_blur_up_ps), JGE_BLEND_REPLACE, JGE_FILTER_LINEAR, upPipeline);
     effect(jui_glass_ps, sizeof(jui_glass_ps), JGE_BLEND_PREMULTIPLIED, JGE_FILTER_LINEAR, glassPipeline);
-    if (!copyPipeline || !downPipeline || !upPipeline || !glassPipeline) {
-        for (auto **item : {&copyPipeline, &downPipeline, &upPipeline, &glassPipeline})
+    if (!copyPipeline || !downPipeline || !upPipeline || !glassPipeline || !overPipeline) {
+        for (auto **item : {&copyPipeline, &downPipeline, &upPipeline, &glassPipeline, &overPipeline})
             if (*item) { jge_pipeline_destroy(*item); *item = nullptr; }
     }
     return JGE_OK;
@@ -102,6 +103,8 @@ Scene::~Scene() {
 void Scene::releaseTargets() noexcept {
     if (frameTarget) jge_texture_destroy(frameTarget);
     frameTarget = nullptr;
+    if (sharpTarget) jge_texture_destroy(sharpTarget);
+    sharpTarget = nullptr;
     for (auto &level : levels) {
         if (level) jge_texture_destroy(level);
         level = nullptr;
@@ -130,6 +133,12 @@ JgeStatus Scene::layout(Tree &tree, Size &preferred, Size available, float dpiSc
         measure.result = measure.cache->get(measure.font, {value, bytes}, font, wrapWidth, label);
         return label ? label->size : Size{};
     }, &context};
+    // A liquid window lays its content out inside the slab.
+    struct Inset {
+        Tree &tree; float saved;
+        ~Inset() { tree.padding = saved; }
+    } inset{tree, tree.padding};
+    tree.padding += slabMargin;
     const auto place = [&](bool natural) {
         if (natural)
             preferred = measureTree(tree, text);
@@ -241,13 +250,45 @@ void Scene::glass(Rect box, const Node &node, float radius, float opacity) {
     quad({box.x - aa, box.y - aa, box.width + 2 * aa, box.height + 2 * aa}, box.x + hw, box.y + hh,
          rgba(fade(tint, opacity)), 0, glassMode, hw, hh, std::min({radius, hw, hh}));
     if (first == vertices.size()) return;
-    layers.push_back({first, node.backdropRadius});
+    layers.push_back({first, node.backdropRadius, liquid && node.backdropRadius <= 0});
     const auto rim = rgba(liquid ? fade(0xffffff8cu, opacity) : 0u);
     const float shortest = std::min(hw, hh);
     for (auto v = first; v < vertices.size(); ++v) {
         vertices[v].border = rim;
-        vertices[v].extraX = liquid ? std::min(14.f, shortest * .18f) : 0.f;   // refraction depth
-        vertices[v].extraY = std::min(18.f, shortest * .5f);                   // bevel width
+        // A lens in proportion to the panel: the bevel is the rim band that
+        // bends light, the thickness how far the bent rays travel.
+        vertices[v].extraX = liquid ? std::min(26.f, shortest * .5f) : 0.f;   // glass thickness
+        vertices[v].extraY = std::min(28.f, shortest * .55f);                 // bevel width
+        vertices[v].color2 = {};                                              // no frost
+    }
+}
+
+// The liquid window's slab: a contact shadow, then clear glass over the whole
+// window less its margin. Its middle is frosted and tinted just enough for
+// dialog text to read over any workspace; its rim stays clear and bends what
+// is behind the window. Everything the window draws sits on top of it.
+void Scene::slab(Color tint) {
+    const float wide = float(width) / scale, high = float(height) / scale;
+    const Rect box{slabMargin, slabMargin, wide - 2 * slabMargin, high - 2 * slabMargin};
+    if (box.width <= 0 || box.height <= 0) return;
+    Node node{};
+    node.shadowY = slabMargin * .35f;
+    node.shadowBlur = slabMargin * .9f;
+    node.shadow = 0x0000006b;
+    shadow(box, node, slabRadius, 1);
+    node.backdrop = Backdrop::glass;
+    node.backdropRadius = 0;
+    node.hasBackground = true;
+    node.background = tint;
+    const auto first = Index(vertices.size());
+    glass(box, node, slabRadius, 1);
+    if (!layers.empty() && layers.back().first == first) {
+        layers.back().frosted = true;      // A blurred body under a clear rim.
+        layers.back().radius = 24;
+    }
+    for (auto v = first; v < vertices.size(); ++v) {
+        vertices[v].extraX = std::min(30.f, std::min(box.width, box.height) * .25f);
+        vertices[v].extraY = std::min(34.f, slabRadius * 1.3f);
     }
 }
 
@@ -283,6 +324,15 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
     vertices.clear();
     layers.clear();
     fullscreen = none;
+    if (slabRadius > 0) {
+        // The slab replaces the window fill: outside it the window is clear.
+        const Color tint = sheet && sheet->hasWindowBackground ? sheet->windowBackground : (palette.window & ~Color(255)) | 0x99;
+        backdrop = 0;
+        if (width && height) {
+            scissor = {0, 0, float(width) / scale, float(height) / scale};
+            slab(tint);
+        }
+    }
     controls.assign(tree.nodes.size(), {});
     alpha.assign(tree.nodes.size(), 1.f);
     changed = true;
@@ -801,9 +851,10 @@ JgeStatus Scene::composeTargets() noexcept {
     return JGE_OK;
 }
 
-// Dual-filter blur of the frame target into levels[0] (half resolution).
+// Dual-filter blur of input (default: the frame target) into levels[0], at
+// half resolution.
 // Each level roughly doubles the radius; the count follows the JSS radius.
-JgeStatus Scene::blur(float radius) noexcept {
+JgeStatus Scene::blur(float radius, const JgeTexture *input) noexcept {
     const auto steps = size_t(std::clamp(std::lround(std::log2(std::max(2.f, radius * scale) / 1.5f)), 1l, long(levels.size())));
     const auto size = [&](size_t level) {
         return std::pair<uint32_t, uint32_t>{std::max(1u, width >> (level + 1)), std::max(1u, height >> (level + 1))};
@@ -819,7 +870,7 @@ JgeStatus Scene::blur(float radius) noexcept {
         return jge_target_render(target, &work, JGE_LOAD_CLEAR);
     };
     std::pair<uint32_t, uint32_t> from{width, height};
-    const JgeTexture *source = frameTarget;
+    const JgeTexture *source = input ? input : frameTarget;
     for (size_t k = 0; k < steps; ++k) {
         if (const auto status = pass(levels[k], gpu.downPipeline, source, size(k), from); status != JGE_OK) return status;
         source = levels[k];
@@ -894,10 +945,42 @@ JgeStatus Scene::render(JgeSurface *surface) noexcept {
     };
     for (const auto &layer : layers) {
         if (const auto status = segment(layer.first); status != JGE_OK) return status;
-        if (const auto status = blur(layer.radius); status != JGE_OK) return status;
-        const JgeDraw draw{gpu.glassPipeline, levels[0], layer.first, 6, full};
-        const auto pass = passOf(&draw, 1);
-        if (const auto status = jge_target_render(frameTarget, &pass, JGE_LOAD_PRESERVE); status != JGE_OK) return status;
+        const JgeTexture *source = levels[0];
+        if (layer.clear) {
+            // Clear glass refracts the sharp backdrop: copy it out of the
+            // frame target, which cannot be read while it is being drawn.
+            if (!sharpTarget) {
+                const JgeTextureDesc desc{sizeof(desc), JGE_ABI_VERSION, width, height, JGE_TEXTURE_BGRA8_UNORM};
+                if (const auto status = jge_target_create(gpu.device, &desc, &sharpTarget); status != JGE_OK) return status;
+            }
+            // In a liquid window, what lies behind the window comes first and
+            // the window's own drawing goes over it.
+            if (behind) {
+                const JgeDraw under{gpu.copyPipeline, behind, fullscreen, 6, full};
+                const auto pass = passOf(&under, 1);
+                if (const auto status = jge_target_render(sharpTarget, &pass, JGE_LOAD_CLEAR); status != JGE_OK) return status;
+            }
+            const JgeDraw copy{behind ? gpu.overPipeline : gpu.copyPipeline, frameTarget, fullscreen, 6, full};
+            const auto pass = passOf(&copy, 1);
+            if (const auto status = jge_target_render(sharpTarget, &pass, behind ? JGE_LOAD_PRESERVE : JGE_LOAD_CLEAR);
+                status != JGE_OK) return status;
+            source = sharpTarget;
+        } else if (const auto status = blur(layer.radius); status != JGE_OK) return status;
+        // Per-draw pass selector for Effects.hlsl (b1): whole lens, or a
+        // frosted slab's blurred body followed by its clear rim.
+        static constexpr std::array<float, 4> whole{0, 0, 0, 0}, body{1, 0, 0, 0}, rim{2, 0, 0, 0};
+        const auto drawGlass = [&](const JgeTexture *from, const std::array<float, 4> &kind) {
+            JgeDraw draw{gpu.glassPipeline, from, layer.first, 6, full};
+            draw.parameters = kind.data();
+            draw.parameter_bytes = uint32_t(sizeof(kind));
+            const auto pass = passOf(&draw, 1);
+            return jge_target_render(frameTarget, &pass, JGE_LOAD_PRESERVE);
+        };
+        if (layer.frosted && layer.clear) {
+            if (const auto status = blur(layer.radius, sharpTarget); status != JGE_OK) return status;
+            if (const auto status = drawGlass(levels[0], body); status != JGE_OK) return status;
+            if (const auto status = drawGlass(sharpTarget, rim); status != JGE_OK) return status;
+        } else if (const auto status = drawGlass(source, whole); status != JGE_OK) return status;
         start = layer.first + 6;
     }
     if (const auto status = segment(fullscreen); status != JGE_OK) return status;

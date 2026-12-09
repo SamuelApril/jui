@@ -35,12 +35,15 @@ const char *sheet = R"(
 .blob { background: linear-gradient(90deg, #ff7a59, #ffd36e); radius: 40dp; width: 180dp; }
 .blob.cool { background: linear-gradient(90deg, #42e695, #3bb2b8); width: 260dp; }
 .headline { font-size: 34dp; font-weight: bold; color: #ffffff; }
-.card { layout: column; gap: 8dp; padding: 18dp 20dp; width: 320dp; radius: 22dp;
+.card { layout: column; gap: 8dp; padding: 18dp 20dp; width: 300dp; radius: 22dp;
         backdrop: glass(26dp); background: #ffffff14; border: 1dp var(--glass-edge);
         shadow: var(--lift) #0000007a; }
 .card-title { font-size: 20dp; font-weight: semibold; color: #ffffff; }
 .badge { background: #ffd36e33; color: #ffe3a3; radius: 9dp; padding: 2dp 8dp;
          font-size: 12dp; font-weight: semibold; }
+.lens { layout: column; gap: 6dp; padding: 16dp 22dp; width: 250dp; radius: 30dp;
+        backdrop: glass; background: #ffffff06; shadow: 0 10dp 26dp #00000059; }
+.front { layout: row; gap: 14dp; align-items: center; padding: 0 14dp; }
 .row { layout: row; gap: 8dp; align-items: center; }
 .code { font: mono; color: #cfe7ff; }
 button.primary { background: linear-gradient(180deg, #4f86c6, #3d6ea5); radius: 10dp; border: 1dp #ffffff26; }
@@ -60,6 +63,11 @@ void screen() {
         jui_text("Glass over a live scene"); jui_class("headline");
       jui_end();
       jui_fill();
+      jui_container("front");
+      jui_container("lens");
+        jui_text("Clear glass");     jui_class("card-title");
+        jui_text("backdrop: glass;  the scene bends at the rim"); jui_class("code");
+      jui_end();
       jui_container("card");
         jui_container("row");
           jui_text("Juicer");        jui_class("card-title");
@@ -70,6 +78,67 @@ void screen() {
         jui_container("row");
           jui_button("Open", noop);  jui_class("primary");
           jui_checkbox("Vibrant", &state.on);
+        jui_end();
+      jui_end();
+      jui_end();
+    jui_end();
+    jui_fill();
+}
+// Glass lab (--lab): clear liquid glass over dense, high-contrast content in
+// Juicer's dark palette, which is where refraction, dispersion and the rim
+// lighting have to hold up.
+const char *labSheet = R"(
+:root { --window: #111214; --text: #d9dce2; --muted: #a5aab5; }
+.lab { layout: stack; padding: 0; background: #111214; }
+.code { layout: column; gap: 2dp; padding: 14dp 18dp; fill: true; }
+.ln { font: mono; color: #c9ced6; }
+.kw { font: mono; color: #8ab4e0; }
+.str { font: mono; color: #d7b97c; }
+.hot { font: mono; color: #e0787a; }
+.over { layout: row; fill: true; gap: 18dp; padding: 22dp; }
+.side { layout: column; width: 190dp; padding: 16dp; gap: 10dp; radius: 26dp; backdrop: glass;
+        background: #00000000; shadow: 0 10dp 26dp #00000052; }
+.col { layout: column; fill: true; gap: 18dp; }
+.bar { layout: row; padding: 14dp 20dp; radius: 26dp; backdrop: glass; background: #00000000;
+       shadow: 0 8dp 22dp #00000047; }
+.pill { layout: row; gap: 8dp; padding: 10dp 18dp; radius: 24dp; width: 230dp; backdrop: glass;
+        background: #00000000; shadow: 0 10dp 26dp #00000066; }
+.title { font-size: 22dp; font-weight: bold; color: #dce3e6; }
+)";
+void labScreen() {
+    static const char *lines[][2] = {
+        {"kw", "void JuiWindow::yieldActivation() noexcept {"},
+        {"ln", "    if(!handle || parent || GetActiveWindow()!=handle) return;"},
+        {"ln", "    for(auto owner=GetWindow(handle,GW_OWNER);owner;"},
+        {"str", "        \"the nearest visible, enabled owner keeps activation\";"},
+        {"ln", "        if(IsWindowVisible(owner) && IsWindowEnabled(owner)) {"},
+        {"hot", "            SetActiveWindow(owner); return;  // 0xff3b30"},
+        {"ln", "        }"},
+        {"kw", "    const float3 ray = refract(float3(0, 0, -1), normal, 1 / index);"},
+        {"ln", "    const float2 offset = ray.xy / max(-ray.z, .2) * depth;"},
+        {"str", "    \"Snell, Schlick Fresnel and GGX highlights\""},
+        {"ln", "    color = lerp(color, reflection, saturate(fresnel * strength));"},
+        {"hot", "    ##########  ||||||||||  ==========  ##########  ||||||||||"},
+        {"ln", "    return saturate(color) * coverage;"},
+        {"kw", "}"},
+        {"ln", "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789"},
+        {"str", "The quick brown fox jumps over the lazy dog. The quick brown fox."},
+        {"ln", "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789"},
+        {"hot", "    ##########  ||||||||||  ==========  ##########  ||||||||||"},
+    };
+    jui_window_padding(0);
+    jui_container("lab");
+      jui_container("code");
+        for (const auto &line : lines) { jui_text(line[1]); jui_class(line[0]); }
+      jui_end();
+      jui_container("over");
+        jui_container("side");
+          jui_text("Completion"); jui_text("Typing"); jui_text("Inspections");
+        jui_end();
+        jui_container("col");
+          jui_container("bar"); jui_text("Clear liquid glass"); jui_class("title"); jui_end();
+          jui_fill();
+          jui_container("pill"); jui_text("Revert"); jui_text("Save"); jui_end();
         jui_end();
       jui_end();
     jui_end();
@@ -158,7 +227,7 @@ int material(const std::string &prefix, const std::string &source) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) { std::fprintf(stderr, "usage: JuicerJuiStyleSample out.bmp [sheet.jss] | --window prefix\n"); return 2; }
+    if (argc < 2) { std::fprintf(stderr, "usage: JuicerJuiStyleSample [--lab] out.bmp [sheet.jss] | --window prefix\n"); return 2; }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (std::string(argv[1]) == "--window") {
@@ -172,7 +241,9 @@ int main(int argc, char **argv) {
         }
         return material(argv[2], source);
     }
-    std::string source = sheet;
+    const bool lab = std::string(argv[1]) == "--lab";
+    if (lab) { ++argv; --argc; if (argc < 2) return 2; }
+    std::string source = lab ? labSheet : sheet;
     if (argc > 2) {
         std::ifstream file(argv[2], std::ios::binary);
         std::stringstream text;
@@ -193,7 +264,7 @@ int main(int argc, char **argv) {
     HWND host = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, type.lpszClassName, L"JSS sample",
         WS_POPUP | WS_VISIBLE, 40, 40, 720, 420, nullptr, nullptr, type.hInstance, nullptr);
     if (!host) return 4;
-    const JuiWin32View view{sizeof(view), JUI_ABI_VERSION, host, screen, &state};
+    const JuiWin32View view{sizeof(view), JUI_ABI_VERSION, host, lab ? labScreen : screen, &state};
     JuiWindow *window = nullptr;
     if (jui_win32_mount(&view, &window) != JUI_OK) return 5;
     if (jui_win32_set_stylesheet(window, parsed) != JUI_OK) return 6;

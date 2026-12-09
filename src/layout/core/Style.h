@@ -13,7 +13,9 @@ enum class Backdrop : uint8_t { none, blur, glass };
 // spring is an underdamped spring that overshoots by about 5% and settles.
 enum class Easing : uint8_t { ease, linear, easeIn, easeOut, easeInOut, spring };
 // Window materials drawn by the system compositor behind a whole window.
-enum class WindowBackdrop : uint8_t { none, mica, acrylic, tabbed };
+// liquid: the window is one floating slab of clear liquid glass that refracts
+// the owner window behind it (JUI captures the owner; no DWM material).
+enum class WindowBackdrop : uint8_t { none, mica, acrylic, tabbed, liquid };
 
 // Properties that change measurement or placement. Text faces belong here
 // because they change a label's size.
