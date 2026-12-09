@@ -47,7 +47,7 @@ void releaseBuffers(Surface &surface) noexcept {
 Surface::~Surface() {
     frameWait.close();
     if (node) {
-        composition::setContent(node, nullptr);
+        composition::releaseContent(node, shown.Get());
         composition::detach(node);
     }
     shown.Reset();
@@ -212,8 +212,10 @@ JgeStatus present(JgeSurface &base) noexcept {
     result = next->EndDraw();
     if (FAILED(result))
         return fromResult(result, device.native.Get());
+    // Always claim the window: another surface on it may have presented
+    // since this one last did (setContent skips an unchanged content).
+    composition::setContent(surface.node, next.Get());
     if (replaced) {
-        composition::setContent(surface.node, next.Get());
         surface.shown = std::move(next);
         surface.shownWidth = surface.width;
         surface.shownHeight = surface.height;

@@ -35,6 +35,8 @@ IDCompositionDesktopDevice *device() noexcept;
 Node *attach(HWND window) noexcept;
 // Content shown beneath the window's child windows; null clears it.
 void setContent(Node *node, IUnknown *content) noexcept;
+// Clears the window's content when content is what it currently shows.
+void releaseContent(Node *node, IUnknown *content) noexcept;
 void detach(Node *node) noexcept;
 
 // Publish pending updates now, or at the end of the outermost deferral.

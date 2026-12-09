@@ -26,6 +26,9 @@ struct Node {
     std::vector<Node *> shown;          // Child visuals in the tree, bottom to top.
     int users = 0;                      // Surfaces, hosted content and overlays.
     bool hosted = false;                // Content set through the interop API.
+    // Content currently shown. Several surfaces may target one window (one
+    // per workspace view); whichever presented last owns the pixels.
+    IUnknown *current = nullptr;
     // Geometry last written to the visual.
     LONG x = LONG_MIN, y = LONG_MIN, width = -1, height = -1;
 };
@@ -96,10 +99,13 @@ void refresh(Node &node) noexcept {
     for (auto *child : node.shown) refresh(*child);
 }
 
+void reconcile() noexcept;
+
 void commit() noexcept {
     auto &r = registry;
     if (!r.device || r.committing) return;
     r.committing = true;
+    reconcile();
     for (auto &entry : r.nodes)
         if (!entry.second->parent && IsWindow(entry.first) && !IsIconic(entry.first)) refresh(*entry.second);
     r.device->Commit();
@@ -112,7 +118,7 @@ void commit() noexcept {
 void CALLBACK windowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) {
     if (object != OBJID_WINDOW || child != CHILDID_SELF || !window) return;
     if (event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_HIDE && event != EVENT_OBJECT_REORDER &&
-        event != EVENT_OBJECT_LOCATIONCHANGE)
+        event != EVENT_OBJECT_LOCATIONCHANGE && event != EVENT_OBJECT_PARENTCHANGE)
         return;
     if (registry.nodes.count(window)) changed();
 }
@@ -142,7 +148,7 @@ Node *ensure(HWND window) noexcept {
                     FAILED(node->target->SetRoot(node->visual.Get()))))
         return nullptr;
     if (!r.hook) {
-        r.hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, nullptr, windowEvent,
+        r.hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_PARENTCHANGE, nullptr, windowEvent,
                                  GetCurrentProcessId(), GetCurrentThreadId(), WINEVENT_OUTOFCONTEXT);
     }
     auto *result = node.get();
@@ -151,25 +157,67 @@ Node *ensure(HWND window) noexcept {
     return result;
 }
 
+// Take a node out of its parent's tree (or off its own target as a root).
+void unlink(Node &node) noexcept {
+    if (auto *parent = node.parent) {
+        auto &children = parent->children;
+        children.erase(std::find(children.begin(), children.end(), &node));
+        auto &shown = parent->shown;
+        if (const auto it = std::find(shown.begin(), shown.end(), &node); it != shown.end()) {
+            parent->visual->RemoveVisual(node.visual.Get());
+            shown.erase(it);
+        }
+    } else if (node.target) {
+        node.target->SetRoot(nullptr);
+        node.target.Reset();
+    }
+    node.parent = nullptr;
+}
+
 // Remove nodes that nothing presents through and no child window uses.
 void prune(Node *node) noexcept {
-    auto &r = registry;
     while (node && !node->users && node->children.empty()) {
         auto *parent = node->parent;
-        if (parent) {
-            auto &children = parent->children;
-            children.erase(std::find(children.begin(), children.end(), node));
-            auto &shown = parent->shown;
-            if (const auto it = std::find(shown.begin(), shown.end(), node); it != shown.end()) {
-                parent->visual->RemoveVisual(node->visual.Get());
-                shown.erase(it);
-            }
-        } else if (node->target) {
-            node->target->SetRoot(nullptr);
-        }
-        r.nodes.erase(node->window);
+        unlink(*node);
+        registry.nodes.erase(node->window);
         node = parent;
     }
+}
+
+// Windows are often created under one parent and moved with SetParent (a
+// parked view mounted into its pane, a tab dragged out to a frame). The tree
+// follows: a node whose window has a different parent now, or became top
+// level or a child, moves under the right node before the next Commit.
+void reconcile() noexcept {
+    auto &r = registry;
+    std::vector<Node *> moved;
+    std::vector<HWND> previous;
+    for (auto &entry : r.nodes) {
+        auto &node = *entry.second;
+        if (!IsWindow(node.window)) continue;
+        const HWND actual = isChild(node.window) ? GetAncestor(node.window, GA_PARENT) : nullptr;
+        if (actual != (node.parent ? node.parent->window : nullptr)) moved.push_back(&node);
+    }
+    auto *dc = r.device.Get();
+    for (auto *node : moved) {
+        if (node->parent) previous.push_back(node->parent->window);
+        unlink(*node);
+        node->x = node->y = LONG_MIN;
+        if (isChild(node->window)) {
+            // ensure() inserts into the map; nodes are heap-owned, so the
+            // pointers collected above stay valid.
+            auto *parent = ensure(GetAncestor(node->window, GA_PARENT));
+            if (parent) {
+                node->parent = parent;
+                parent->children.push_back(node);
+            }
+        } else if (dc && SUCCEEDED(dc->CreateTargetForHwnd(node->window, TRUE, &node->target))) {
+            node->target->SetRoot(node->visual.Get());
+        }
+    }
+    // Former parents left with nothing to show go only after every move.
+    for (auto window : previous)
+        if (const auto found = r.nodes.find(window); found != r.nodes.end()) prune(found->second.get());
 }
 
 Node *find(HWND window) noexcept {
@@ -198,7 +246,14 @@ Node *attach(HWND window) noexcept {
 }
 
 void setContent(Node *node, IUnknown *content) noexcept {
-    if (node) node->content->SetContent(content);
+    if (!node || node->current == content) return;
+    node->content->SetContent(content);
+    node->current = content;
+}
+
+void releaseContent(Node *node, IUnknown *content) noexcept {
+    // A surface leaving clears the window only if it still shows its pixels.
+    if (node && content && node->current == content) setContent(node, nullptr);
 }
 
 void detach(Node *node) noexcept {

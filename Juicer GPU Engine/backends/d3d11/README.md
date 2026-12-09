@@ -19,7 +19,12 @@ surface update or visual change becomes visible only at that commit
 so JUI geometry frames (`jui_win32_geometry_begin/end`) defer the commit and
 publish window moves and repaints together. Outside a frame each present
 commits at once; a WinEvent hook re-commits when a registered window moves,
-resizes, shows, hides or changes z-order without repainting. Each top-level
+resizes, shows, hides, changes z-order or changes parent without repainting.
+Before each commit the tree is reconciled with `SetParent` moves: a window
+created under one parent (a parked editor view, a tab dragged out to a frame)
+moves its visual under its current parent, or onto its own target when it
+became top level. Several surfaces may present to one window (one view per
+workspace); the last to present owns its content. Each top-level
 window gets a topmost target: the tree composes above child HWNDs. Content
 that renders itself joins the tree instead of presenting to a child HWND:
 `jge_win32_composition_content` shows a composition swap chain (the browser
