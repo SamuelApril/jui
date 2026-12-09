@@ -49,6 +49,15 @@ void JuiWindow::restoreModal() noexcept {
     }
     modalOwners.clear();
 }
+void JuiWindow::yieldActivation() noexcept {
+    // Hiding or destroying the active window makes Windows choose the next
+    // window itself. After an owned popup (a choice list) has been active,
+    // that choice can skip the owner and land in another process, sending the
+    // application behind it. Activate the nearest enabled, visible owner first.
+    if(!handle || parent || GetActiveWindow()!=handle) return;
+    for(auto owner=GetWindow(handle,GW_OWNER);owner;owner=GetWindow(owner,GW_OWNER))
+        if(IsWindowVisible(owner) && IsWindowEnabled(owner) && !IsIconic(owner)) {SetActiveWindow(owner);return;}
+}
 int jui_win32_modal(JuiWindow *window,int enabled) {
     if(!window || window->owner!=GetCurrentThreadId() || !window->handle || window->inCallback) return JUI_INVALID_VIEW;
     if(!enabled) {window->restoreModal();return JUI_OK;}

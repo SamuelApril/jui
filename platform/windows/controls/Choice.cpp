@@ -93,8 +93,10 @@ void jui::ChoicePopup::filter() {
 }
 
 void JuiWindow::closeChoice() noexcept {
-    if (choicePopup && choicePopup->window && choicePopup->window->handle)
+    if (choicePopup && choicePopup->window && choicePopup->window->handle) {
+        choicePopup->window->yieldActivation();
         DestroyWindow(choicePopup->window->handle);
+    }
 }
 
 void JuiWindow::selectChoice(jui::Index index, uint32_t selected) noexcept {

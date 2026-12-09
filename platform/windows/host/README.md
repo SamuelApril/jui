@@ -44,6 +44,11 @@ also convert between logical client points and physical screen pixels.
 The native modal wait returns cancellation when it encounters and reposts
 the thread's shutdown message.
 
+Before an active owned window (a dialog, overlay or choice list) is closed or
+destroyed, `yieldActivation` activates its nearest visible, enabled owner.
+Leaving that choice to Windows could hand the foreground to another
+application once a choice list had been active, sending Juicer behind it.
+
 Tabbed controls expose MSAA tab list, page tab and action roles. Page placement remains a separate HWND operation.
 The host exposes JUI trees as outlines with virtual MSAA rows. The same
 pointer and focus dispatch serves lists, tables and outlines.

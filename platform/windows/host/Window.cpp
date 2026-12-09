@@ -111,6 +111,7 @@ JuiWindow::~JuiWindow() {
     choicePopup.reset();
     jui_tooltip_destroy(std::exchange(tooltip, nullptr));
     styles.reset(); // Stop the worker before the destination HWND can disappear.
+    yieldActivation();
     if (handle)
         DestroyWindow(handle);
 }
@@ -874,6 +875,7 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
         const auto restore = GetFocus() == hwnd ? self->popupFocus : nullptr;
         self->closeChoice();
         self->restoreModal(); // Restore owners before Windows chooses activation.
+        self->yieldActivation();
         DestroyWindow(hwnd);
         if (restore && GetWindowThreadProcessId(restore, nullptr) == GetCurrentThreadId() &&
             jui::enabledWindow(restore)) SetFocus(restore);

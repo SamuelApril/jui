@@ -174,6 +174,9 @@ struct JuiWindow {
     bool listHorizontal(const JuiInputEvent &event) noexcept;
     bool scrollHorizontal(jui::Index index,float offset) noexcept;
     void restoreModal() noexcept;
+    // Before an active owned window disappears, activate its owner so Windows
+    // does not hand the foreground to another application.
+    void yieldActivation() noexcept;
     void listAction(jui::Index index, uint32_t row, uint32_t action) noexcept;
     void listCallback(const JuiListModel &, uint32_t, uint32_t, uintptr_t) noexcept;
     bool treeInput(const JuiInputEvent &) noexcept;
