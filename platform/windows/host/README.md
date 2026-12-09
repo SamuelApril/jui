@@ -44,6 +44,13 @@ also convert between logical client points and physical screen pixels.
 The native modal wait returns cancellation when it encounters and reposts
 the thread's shutdown message.
 
+`jui_win32_open_dialog` opens a dialog inside its owner: a captionless,
+rounded WS_POPUP card centered over the owner's client area, sized from
+`jui_window_size` (else the measured content) and clamped to the owner with a
+16 dp margin. The owner subclass re-centers it on moves, resizes and DPI
+changes, and Escape closes it. Juicer opens every modal or dialog-like form
+this way instead of a separate captioned window.
+
 Before an active owned window (a dialog, overlay or choice list) is closed or
 destroyed, `yieldActivation` activates its nearest visible, enabled owner.
 Leaving that choice to Windows could hand the foreground to another

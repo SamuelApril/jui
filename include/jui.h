@@ -1796,6 +1796,11 @@ int jui_win32_open(const JuiWin32Window *desc, JuiWindow **out);
 /* A borderless, GPU-composited form sized to the owner's client area.
    The caller may establish modality with jui_win32_modal after opening. */
 int jui_win32_open_overlay(const JuiWin32Window *desc, uint32_t scrim_rgba, JuiWindow **out);
+/* An in-window dialog: a captionless, rounded card centered over the owner's
+   client area. It follows the owner's moves and resizes and is sized from
+   jui_window_size (else the measured content), clamped to the owner. Without a
+   visible owner it opens as jui_win32_open does. Pair with jui_win32_modal. */
+int jui_win32_open_dialog(const JuiWin32Window *desc, JuiWindow **out);
 void jui_win32_raise(JuiWindow *window);
 int jui_win32_title(JuiWindow *, const char *utf8);
 typedef struct JuiWindowPlacement {

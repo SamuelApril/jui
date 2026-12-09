@@ -37,6 +37,10 @@ struct JuiWindow {
     float horizontalStart=0,horizontalPointer=0;
     bool popup = false;
     std::optional<jui::Color> overlayScrim;
+    // An in-window dialog: a captionless card centered over the owner's client
+    // area that follows the owner, instead of a separate captioned window.
+    bool ownerDialog = false;
+    bool dialogBounds(RECT &out) const noexcept;
     void fitOwnerOverlay() noexcept;
     jui::ChoicePopup *choiceOwner = nullptr;
     RECT popupBounds{};

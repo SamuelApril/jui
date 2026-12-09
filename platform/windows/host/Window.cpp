@@ -105,7 +105,7 @@ LRESULT CALLBACK overlayOwnerMessage(HWND hwnd, UINT msg, WPARAM word, LPARAM pa
 
 JuiWindow::~JuiWindow() {
     windowEvent = nullptr; // Explicit owner destruction is not a user close.
-    if (overlayScrim && IsWindow(topOwner))
+    if ((overlayScrim || ownerDialog) && IsWindow(topOwner))
         RemoveWindowSubclass(topOwner, overlayOwnerMessage, reinterpret_cast<UINT_PTR>(this));
     restoreModal();
     choicePopup.reset();
@@ -116,9 +116,28 @@ JuiWindow::~JuiWindow() {
         DestroyWindow(handle);
 }
 
+bool JuiWindow::dialogBounds(RECT &out) const noexcept {
+    RECT client{};
+    if (!topOwner || !clientOnScreen(topOwner, client)) return false;
+    // The declared opening size (jui_window_size), else the measured content,
+    // never below the requested minimum and never past the owner's client.
+    const auto dpi = GetDpiForWindow(topOwner);
+    const auto size = view.opening.width ? view.opening : preferred;
+    const LONG margin = MulDiv(16, int(dpi), 96);
+    const LONG roomX = std::max(1L, client.right - client.left - 2 * margin);
+    const LONG roomY = std::max(1L, client.bottom - client.top - 2 * margin);
+    const LONG w = std::min(roomX, LONG(pixels(std::max({180.f, size.width, minimum.width}), dpi)));
+    const LONG h = std::min(roomY, LONG(pixels(std::max({120.f, size.height, minimum.height}), dpi)));
+    const LONG x = client.left + (client.right - client.left - w) / 2;
+    const LONG y = client.top + (client.bottom - client.top - h) / 2;
+    out = {x, y, x + w, y + h};
+    return true;
+}
+
 void JuiWindow::fitOwnerOverlay() noexcept {
     RECT bounds{}, current{};
-    if (!handle || IsIconic(topOwner) || !clientOnScreen(topOwner, bounds) ||
+    if (!handle || IsIconic(topOwner) ||
+        !(ownerDialog ? dialogBounds(bounds) : clientOnScreen(topOwner, bounds)) ||
         !GetWindowRect(handle, &current) || EqualRect(&bounds, &current)) return;
     SetWindowPos(handle, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
                  bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
@@ -143,14 +162,18 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
             return JUI_PLATFORM_ERROR;
 
         RECT rectangle{};
-        const DWORD style = overlayScrim || popup ? WS_POPUP
+        const DWORD style = overlayScrim || popup || ownerDialog ? WS_POPUP | WS_CLIPCHILDREN
             : parent ? WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP
                      : WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
         const DWORD flags = (popup || overlayScrim ? WS_EX_TOOLWINDOW : parent || topOwner ? 0 : WS_EX_APPWINDOW) |
                             // Top-level windows are composition-only: JUI's
                             // DirectComposition tree draws them entirely.
                             (transparent || !parent ? WS_EX_NOREDIRECTIONBITMAP : 0);
-        if (overlayScrim) {
+        if (ownerDialog) {
+            if (!dialogBounds(rectangle)) return JUI_INVALID_VIEW;
+            rectangle.right -= rectangle.left;
+            rectangle.bottom -= rectangle.top;
+        } else if (overlayScrim) {
             if (!clientOnScreen(topOwner, rectangle)) return JUI_INVALID_VIEW;
             rectangle.right -= rectangle.left;
             rectangle.bottom -= rectangle.top;
@@ -192,6 +215,11 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
         if (!parent) {
             const BOOL dark = TRUE;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+            if (ownerDialog) {
+                // Windows 11 rounds and shadows the captionless card.
+                const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+            }
             applyBackdrop();
         }
         scale = float(GetDpiForWindow(hwnd)) / 96.f;
@@ -1002,7 +1030,7 @@ LRESULT CALLBACK JuiWindow::procedure(HWND hwnd, UINT message, WPARAM word, LPAR
     case WM_DPICHANGED: {
         if (const auto dpi = HIWORD(word))
             self->scale = float(dpi) / 96.f;
-        if (self->overlayScrim) self->fitOwnerOverlay();
+        if (self->overlayScrim || self->ownerDialog) self->fitOwnerOverlay();
         else if (!self->parent && param) {
             const auto &suggested = *reinterpret_cast<const RECT *>(param);
             SetWindowPos(hwnd, nullptr, suggested.left, suggested.top, suggested.right - suggested.left,
@@ -1224,6 +1252,35 @@ int jui_win32_open(const JuiWin32Window *desc, JuiWindow **out) {
     } catch (...) {
         return JUI_PLATFORM_ERROR;
     }
+}
+
+int jui_win32_open_dialog(const JuiWin32Window *desc, JuiWindow **out) {
+    if (!out) return JUI_INVALID_VIEW;
+    *out = nullptr;
+    if (!desc || desc->size < sizeof(*desc) || desc->abi_version != JUI_ABI_VERSION || !desc->screen ||
+        desc->minimum_width > 8192 || desc->minimum_height > 8192)
+        return JUI_INVALID_VIEW;
+    const auto requested = static_cast<HWND>(desc->owner);
+    const auto owner = requested ? GetAncestor(requested, GA_ROOT) : nullptr;
+    // Without a visible owner there is no window to sit inside.
+    if (!owner || !IsWindowVisible(owner) || IsIconic(owner)) return jui_win32_open(desc, out);
+    if (GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) return JUI_INVALID_VIEW;
+    try {
+        std::wstring title;
+        if (!toWide(desc->title, title)) return JUI_INVALID_VIEW;
+        auto window = std::make_unique<JuiWindow>();
+        window->topOwner = owner;
+        window->ownerDialog = true;
+        window->screen = desc->screen;
+        window->state = desc->state;
+        window->minimum = {float(desc->minimum_width), float(desc->minimum_height)};
+        // The owner's moves and resizes re-center the card.
+        if (!SetWindowSubclass(owner, overlayOwnerMessage, reinterpret_cast<UINT_PTR>(window.get()),
+                               reinterpret_cast<DWORD_PTR>(window.get()))) return JUI_PLATFORM_ERROR;
+        if (const auto result = window->open(title.c_str()); result != JUI_OK) return result;
+        *out = window.release();
+        return JUI_OK;
+    } catch (...) { return JUI_PLATFORM_ERROR; }
 }
 
 int jui::openOwnerOverlay(const JuiWin32Window &desc, Color scrim, JuiWindow **out) {

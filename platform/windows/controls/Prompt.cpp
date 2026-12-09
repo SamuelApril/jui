@@ -93,7 +93,7 @@ std::unique_ptr<Prompt> Prompt::open(void *owner, PromptOptions options, Finish 
         uint32_t scrim = 0x0b0d0fa8;
         jui_theme_color("--workspace-scrim", &scrim);
         if (jui_win32_open_overlay(&window, scrim, &form->window_) != JUI_OK) return {};
-    } else if (jui_win32_open(&window, &form->window_) != JUI_OK) return {};
+    } else if (jui_win32_open_dialog(&window, &form->window_) != JUI_OK) return {};
     if (auto *theme = jui_theme_get(); theme && jui_win32_set_stylesheet(form->window_, theme) != JUI_OK) return {};
     if ((config.modal && jui_win32_modal(form->window_, 1) != JUI_OK) ||
         jui_win32_window_events(form->window_, lifecycle, form.get()) != JUI_OK) return {};
