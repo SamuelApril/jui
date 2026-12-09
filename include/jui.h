@@ -1086,8 +1086,11 @@ void jui_end(void);
    sets its thickness along the axis (default 6), background its fill. */
 /* Every divider drag step is a compositor-aligned geometry frame. BATCHED
    additionally keeps the drag's capture across application refreshes, for
-   dividers that resize native child windows. */
-enum { JUI_DIVIDER_AFTER = 1, JUI_DIVIDER_BATCHED = 2 };
+   dividers that resize native child windows. COLLAPSIBLE lets the neighbor
+   close: *extent 0 is laid out as 0 despite minimum, and a drag below
+   minimum snaps to minimum within half of it and to 0 past that, so a pane
+   that cannot draw narrower than minimum never shows as an empty strip. */
+enum { JUI_DIVIDER_AFTER = 1, JUI_DIVIDER_BATCHED = 2, JUI_DIVIDER_COLLAPSIBLE = 4 };
 typedef struct JuiDivider {
     uint32_t size, abi_version;
     float *extent;                    /* App-owned, DIPs; read at every layout. */

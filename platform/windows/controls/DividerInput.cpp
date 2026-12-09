@@ -62,7 +62,12 @@ void JuiWindow::flushDividerLayout() noexcept {
         if (!jui_split_move(split->items, split->count, divider.boundary, wanted - before)) return;
     } else {
         const float upper = divider.maximum > 0 ? divider.maximum : 1e6f;
-        extent = std::clamp(extent, divider.minimum, std::max(divider.minimum, upper));
+        // Collapsible: below the minimum, snap open within half of it and
+        // closed past that.
+        if ((divider.flags & JUI_DIVIDER_COLLAPSIBLE) && extent < divider.minimum)
+            extent = extent < divider.minimum / 2 ? 0.f : divider.minimum;
+        else
+            extent = std::clamp(extent, divider.minimum, std::max(divider.minimum, upper));
         if (*divider.extent == extent) return;
         *divider.extent = extent;
     }

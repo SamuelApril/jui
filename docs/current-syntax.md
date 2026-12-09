@@ -210,7 +210,10 @@ small window. Dragging or the arrow keys (Ctrl for 1 DIP steps, Home/End for
 the limits) write the value and lay out the existing tree again. The screen
 function is not called during a drag. Escape restores the value at the
 press. `jui_on_change` runs when a drag ends and after each key resize, which
-is where an app saves the value. A double click, Enter or Space runs
+is where an app saves the value. `JUI_DIVIDER_COLLAPSIBLE` lets the
+neighbor close: a stored 0 lays out as 0 despite `minimum`, and a drag below
+`minimum` snaps to it within half of it and to 0 past that, so a pane that
+cannot draw narrower never shows as an empty strip. A double click, Enter or Space runs
 `reset`. The divider is a tab stop with the MSAA grip role and its label as
 name. Style it with the `divider` selector: `width` is its thickness (6 by
 default) and `background` with `:hover`/`:pressed`/`:focus` replaces the

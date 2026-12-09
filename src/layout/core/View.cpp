@@ -396,6 +396,8 @@ float boundedExtent(float wanted, float minimum, float reserve, float room) noex
 
 float dividerExtent(const Divider &divider, float room) noexcept {
     const float stored = std::isfinite(*divider.extent) ? *divider.extent : divider.minimum;
+    // A collapsible neighbor stays closed at 0 whatever its minimum.
+    if ((divider.flags & JUI_DIVIDER_COLLAPSIBLE) && stored <= 0) return 0;
     const float upper = divider.maximum > 0 ? divider.maximum : stored;
     const float wanted = std::clamp(stored, divider.minimum, std::max(divider.minimum, upper));
     // Shrink below the minimum only when the window itself has no room.
@@ -714,7 +716,7 @@ void jui_divider(const char *label, const JuiDivider *divider, JuiClick reset) {
     const auto index = append(Kind::divider, label, reset);
     if (index == none) return;
     if (!divider || divider->size < sizeof(*divider) || divider->abi_version != JUI_ABI_VERSION ||
-        !divider->extent || (divider->flags & ~uint32_t(JUI_DIVIDER_AFTER | JUI_DIVIDER_BATCHED)) ||
+        !divider->extent || (divider->flags & ~uint32_t(JUI_DIVIDER_AFTER | JUI_DIVIDER_BATCHED | JUI_DIVIDER_COLLAPSIBLE)) ||
         !std::isfinite(divider->minimum) || !std::isfinite(divider->maximum) || !std::isfinite(divider->reserve) ||
         divider->minimum < 0 || divider->reserve < 0 ||
         (divider->maximum > 0 && divider->maximum < divider->minimum)) {
