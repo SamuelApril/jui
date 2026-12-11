@@ -9,7 +9,7 @@ ships as **one library and one header**:
 | `include/jui.h` | The only public header, for C, C++ and HLSL region shaders. |
 | `doc/jui.md` | This reference. |
 
-The repository is the authoritative source; JuicerDesktop consumes it from
+The repository is the authoritative source; Juicer consumes it from
 outside its own tree.
 
 ## Use it

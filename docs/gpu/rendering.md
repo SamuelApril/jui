@@ -9,4 +9,4 @@ The canvas owns rendering scheduling. JUI resolves theme colors and records
 geometry and text commands for JGE. Native text measurement, shape cache
 storage and device resources have separate lifetimes.
 
-[Editor rendering](../../../JuicerDesktop/docs/editor/rendering.md) · [JUI painter](../painter-foundation.md)
+[Editor rendering](../../../Juicer/docs/editor/rendering.md) · [JUI painter](../painter-foundation.md)
