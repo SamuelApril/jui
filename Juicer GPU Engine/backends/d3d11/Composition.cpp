@@ -64,7 +64,8 @@ bool shownStyle(HWND window) noexcept {
 void raiseOverlay(Node &node) noexcept {
     if (!node.overlay) return;
     node.visual->RemoveVisual(node.overlay.Get());
-    node.visual->AddVisual(node.overlay.Get(), TRUE, nullptr);
+    // With no reference sibling, FALSE places the visual above all siblings.
+    node.visual->AddVisual(node.overlay.Get(), FALSE, nullptr);
 }
 
 // Copy one window's geometry, visible children and their z-order into its

@@ -35,7 +35,9 @@ window gets a topmost target: the tree composes above child HWNDs. Content
 that renders itself joins the tree instead of presenting to a child HWND:
 `jge_win32_composition_content` shows a composition swap chain (the browser
 page) beneath a window's children and `jge_win32_composition_overlay` adds a
-visual above them (the phone shell). A target placed below child windows
+visual above them (the phone shell). With a null reference sibling,
+[AddVisual](https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-idcompositionvisual-addvisual)
+takes FALSE to put that overlay above both the backdrop and child visuals. A target placed below child windows
 composed nothing in Juicer's composition-only shell window, though the same
 setup works in a minimal window.
 
