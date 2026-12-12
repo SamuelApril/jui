@@ -1472,7 +1472,8 @@ typedef struct JuiTextFonts JuiTextFonts;
 typedef struct JuiTextFormat JuiTextFormat;
 typedef struct JuiTextLayout JuiTextLayout;
 typedef struct JuiTextFace JuiTextFace;
-enum { JUI_TEXT_ITALIC = 1, JUI_TEXT_UNDERLINE = 2, JUI_TEXT_WRAP = 4, JUI_TEXT_STRIKE = 8 };
+enum { JUI_TEXT_ITALIC = 1, JUI_TEXT_UNDERLINE = 2, JUI_TEXT_WRAP = 4, JUI_TEXT_STRIKE = 8,
+    JUI_TEXT_WRAP_INDENT = 16 }; /* Preserve leading horizontal whitespace on wrapped continuations of a single logical line. */
 /* Family alias for the platform UI face: on Windows 11, Segoe UI Variable in
    its Small, Text or Display optical size for the em size; otherwise Segoe UI. */
 #define JUI_SYSTEM_UI "system-ui"

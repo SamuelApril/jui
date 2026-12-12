@@ -130,7 +130,11 @@ JgeStatus jui_text_layout_draw(const JuiTextLayout *layout, uint32_t rgba, bool 
     auto *dw = factory();
     if (!dw) return JGE_PLATFORM_ERROR;
     Renderer renderer(*dw, rgba, overrideStyle, glyphs, rules, context);
-    return status(layout->native->Draw(nullptr, &renderer, 0, 0));
+    auto result = layout->native->Draw(nullptr, &renderer, 0, 0);
+    if (SUCCEEDED(result) && layout->continuation)
+        result = layout->continuation->native->Draw(nullptr, &renderer,
+            layout->continuationX, layout->lines.front().height);
+    return status(result);
 }
 
 void jui_text_face_retain(const JuiTextFace *face) { if (face) native(face)->AddRef(); }

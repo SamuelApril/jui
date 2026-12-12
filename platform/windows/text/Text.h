@@ -5,6 +5,7 @@
 #include <dwrite_3.h>
 #include <wrl/client.h>
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -48,5 +49,7 @@ struct JuiTextLayout {
     std::vector<JuiTextLine> lines;
     JuiTextLayoutInfo info{};
     size_t region_limit = 0;
+    std::unique_ptr<JuiTextLayout> continuation;
+    float continuationX = 0;
     uint32_t unit(uint32_t offset) const noexcept;
 };

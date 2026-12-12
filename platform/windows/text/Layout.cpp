@@ -86,6 +86,65 @@ JgeStatus style(JuiTextLayout &out, const JuiTextFormat &format, const JuiTextLa
     out.info.retained_bytes += colors.size() * sizeof(Color);
     return JGE_OK;
 }
+
+// The first native row has already used the full width. Shape the remaining
+// bytes in a narrower box, leaving both native layouts and source offsets
+// intact. The ordinary single-row and unindented paths need no second layout.
+JgeStatus wrapIndented(const JuiTextFormat *format, const JuiTextLayoutDesc &desc,
+                       const std::wstring &text, std::unique_ptr<JuiTextLayout> &layout) {
+    if (layout->info.lines < 2 || !(desc.flags & JUI_TEXT_WRAP_INDENT) ||
+        text.find_first_of(L"\r\n") != text.npos) return JGE_OK;
+    const auto leading = text.find_first_not_of(L" \t");
+    const auto firstEnd = layout->lines.front().end;
+    if (!leading || leading == text.npos || layout->byte[leading] >= firstEnd) return JGE_OK;
+    DWRITE_HIT_TEST_METRICS hit{};
+    float indent = 0, y = 0;
+    if (FAILED(layout->native->HitTestTextPosition(uint32_t(leading), FALSE, &indent, &y, &hit)) ||
+        indent <= 0 || indent >= desc.width * 0.75f) return JGE_OK;
+
+    std::vector<JuiTextSpan> firstSpans, restSpans;
+    for (size_t i = 0; i < desc.span_count; ++i) {
+        const auto &span = desc.spans[i];
+        if (span.start < firstEnd) {
+            auto part = span;
+            part.end = std::min(part.end, firstEnd);
+            firstSpans.push_back(part);
+        }
+        if (span.end > firstEnd) {
+            auto part = span;
+            part.start = std::max(part.start, firstEnd) - firstEnd;
+            part.end -= firstEnd;
+            restSpans.push_back(part);
+        }
+    }
+    auto head = desc;
+    head.flags &= ~(JUI_TEXT_WRAP | JUI_TEXT_WRAP_INDENT);
+    head.bytes = firstEnd;
+    head.spans = firstSpans.data();
+    head.span_count = firstSpans.size();
+    JuiTextLayout *native = nullptr;
+    auto status = jui_text_layout_create(format, &head, &native);
+    if (status != JGE_OK) return status;
+    std::unique_ptr<JuiTextLayout> first(native);
+    auto tail = desc;
+    tail.flags &= ~JUI_TEXT_WRAP_INDENT;
+    tail.utf8 += firstEnd;
+    tail.bytes -= firstEnd;
+    tail.width -= indent;
+    tail.spans = restSpans.data();
+    tail.span_count = restSpans.size();
+    tail.byte_limit -= first->info.retained_bytes;
+    status = jui_text_layout_create(format, &tail, &native);
+    if (status != JGE_OK) return status;
+    first->continuation.reset(native);
+    first->continuationX = indent;
+    first->info.width = std::max(first->info.width, indent + native->info.width);
+    first->info.height += native->info.height;
+    first->info.lines += native->info.lines;
+    first->info.retained_bytes += native->info.retained_bytes;
+    layout = std::move(first);
+    return JGE_OK;
+}
 }
 
 JgeStatus jui_text_layout_create(const JuiTextFormat *format, const JuiTextLayoutDesc *desc, JuiTextLayout **out) {
@@ -164,6 +223,8 @@ JgeStatus jui_text_layout_create(const JuiTextFormat *format, const JuiTextLayou
         }
         layout->info.retained_bytes += layout->lines.capacity() * sizeof(JuiTextLine);
         layout->region_limit = desc->byte_limit - layout->info.retained_bytes;
+        const auto hanging = wrapIndented(format, *desc, text, layout);
+        if (hanging != JGE_OK && hanging != JGE_LIMIT && hanging != JGE_OUT_OF_MEMORY) return hanging;
         *out = layout.release();
         return JGE_OK;
     } catch (const std::bad_alloc &) { return JGE_OUT_OF_MEMORY; }
