@@ -2188,7 +2188,9 @@ struct Label {
 class Text {
 public:
     void setFont(const char *family, float em, uint16_t weight = 400, uint16_t flags = 0);
-    Label label(std::string_view text, float width = 0, const JuiTextSpan *styles = nullptr, size_t count = 0) const;
+    // A positive width wraps; flags add layout options such as JUI_TEXT_WRAP_INDENT.
+    Label label(std::string_view text, float width = 0, const JuiTextSpan *styles = nullptr, size_t count = 0,
+                uint32_t flags = 0) const;
     // Fit a single line at shaped cluster boundaries. Middle elision keeps the suffix.
     Label elide(std::string_view text, float width, bool middle = false) const;
     float advance() const { return metrics_.advance; }

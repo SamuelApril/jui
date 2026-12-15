@@ -13,11 +13,11 @@ void Text::setFont(const char *family,float em,uint16_t weight,uint16_t flags) {
     height_=std::max(1.f,std::ceil(metrics_.ascent+metrics_.descent));
 }
 
-Label Text::label(std::string_view text,float width,const JuiTextSpan *styles,size_t count) const {
+Label Text::label(std::string_view text,float width,const JuiTextSpan *styles,size_t count,uint32_t flags) const {
     if (!format_ || text.empty()) return {};
     constexpr size_t limit=256*1024;
     const JuiTextLayoutDesc desc{sizeof(desc),JUI_ABI_VERSION,text.data(),size_t(text.size()),styles,styles?count:0,
-        width,metrics_.advance*4,height_,metrics_.ascent,width>0?uint32_t(JUI_TEXT_WRAP):0,limit};
+        width,metrics_.advance*4,height_,metrics_.ascent,(width>0?uint32_t(JUI_TEXT_WRAP):0u)|flags,limit};
     JuiTextLayout *layout=nullptr;
     Label result;
     if (jui_text_layout_create(format_.get(),&desc,&layout)==JGE_OK) {
