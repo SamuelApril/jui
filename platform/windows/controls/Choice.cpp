@@ -169,7 +169,11 @@ void JuiWindow::openChoice(jui::Index index) noexcept {
         MONITORINFO monitor{sizeof(monitor)};
         if (!GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTONEAREST), &monitor)) return;
         const auto &work = monitor.rcWork;
-        const LONG w = std::min(LONG(std::max(searchable ? 380.f : 200.f, trigger.width) * scale), work.right - work.left);
+        // Wide enough for the longest option: row padding and the check mark
+        // take about 56 px beside the label.
+        const float fit = tabs || searchable ? 0.f : node.optionsWidth + 56.f;
+        const LONG w = std::min(LONG(std::max({searchable ? 380.f : 200.f, trigger.width, fit}) * scale),
+                                work.right - work.left);
         const float rowsHeight = searchable ? std::clamp(float(p->matches.size()) * 27.f, 81.f, 260.f) + 50.f
                                             : std::min(270.f, float(p->offsets.size()) * 29.f + 10.f);
         const LONG desired = std::min(LONG(rowsHeight * scale), work.bottom - work.top);

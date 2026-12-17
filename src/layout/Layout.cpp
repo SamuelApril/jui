@@ -1,6 +1,7 @@
 #include "Layout.h"
 #include "core/Tabs.h"
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 
 namespace jui {
@@ -80,6 +81,18 @@ Size measureNode(Tree &tree, Index id, Layout text) {
         const bool choice = node.kind == Kind::choice;
         const auto label = choice ? std::string_view(tree.text.c_str() + node.value, node.valueLength) : tree.displayLabel(node);
         node.intrinsic = text.measure(text.context, label.data(), uint32_t(label.size()), fontOf(node), 0);
+        node.optionsWidth = 0;
+        if (choice && !node.capacity) {
+            // Packed options follow one another, each ending in '\0'.
+            auto at = node.options;
+            for (uint32_t i = 0; i < node.optionCount && at < tree.text.size(); ++i) {
+                const char *option = tree.text.c_str() + at;
+                const auto bytes = uint32_t(std::strlen(option));
+                node.optionsWidth = std::max(node.optionsWidth,
+                    text.measure(text.context, option, bytes, fontOf(node), 0).width);
+                at += bytes + 1;
+            }
+        }
         if (paddedText(node.kind)) {
             node.intrinsic.width += 2 * node.padX;
             node.intrinsic.height += 2 * node.padY;

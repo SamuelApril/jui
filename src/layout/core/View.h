@@ -80,6 +80,9 @@ struct Node : LayoutStyle, PaintStyle {
     float paintY = 0;
     float naturalWidth = 0;
     float wrapWidth = 0;
+    // Choices with packed labels: the widest option, measured at layout so the
+    // popup can show every option in full. Layout scratch, like intrinsic.
+    float optionsWidth = 0;
     // Main-axis size an adjacent divider assigns during placement; negative
     // when no divider owns this item. Placement scratch, like box.
     float extent = -1;
