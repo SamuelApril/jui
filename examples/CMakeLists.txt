@@ -25,3 +25,15 @@ set_target_properties(JuicerJuiPreferences PROPERTIES AUTOMOC OFF CXX_EXTENSIONS
 install(TARGETS JuicerJuiPreferences RUNTIME DESTINATION . COMPONENT Preferences)
 configure_file(preferences/preferences.jss "${CMAKE_BINARY_DIR}/preferences.jss" COPYONLY)
 install(FILES preferences/preferences.jss DESTINATION . COMPONENT Preferences)
+
+# Copy-paste starters: one file each, no build helpers needed.
+foreach(starter hello form todo draw)
+    add_executable(JuiExample_${starter} ${starter}/main.c)
+    target_compile_features(JuiExample_${starter} PRIVATE c_std_11)
+    target_link_libraries(JuiExample_${starter} PRIVATE JUI::NativeUI)
+    set_target_properties(JuiExample_${starter} PROPERTIES OUTPUT_NAME jui-${starter})
+endforeach()
+add_executable(JuiExample_tabs tabs/main.cpp)
+target_compile_features(JuiExample_tabs PRIVATE cxx_std_17)
+target_link_libraries(JuiExample_tabs PRIVATE JUI::NativeUI)
+set_target_properties(JuiExample_tabs PROPERTIES OUTPUT_NAME jui-tabs)

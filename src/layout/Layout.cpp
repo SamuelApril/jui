@@ -43,7 +43,7 @@ Size measureNode(Tree &tree, Index id, Layout text) {
             return node.intrinsic;
         }
         if (node.kind == Kind::slot) {
-            node.intrinsic = {node.width, 0};
+            node.intrinsic = {node.width, node.controlHeight}; // jui_draw sets both.
             const auto extent = tree.slots[node.capacity].size.extent;
             if (extent >= 0 && node.parent < tree.nodes.size()) {
                 // Fixed slots also contribute to a window's preferred size.

@@ -12,5 +12,4 @@ the native callback.
 
 Run the JUI window fixtures and the native editor render tests for the target
 configuration. Use separate hardware and WARP runs when applicable.
-[Painter foundation](../painter-foundation.md) ·
-[Native editor verification](../../../Juicer/docs/editor/verification.md)
+[Painter foundation](../painter-foundation.md)

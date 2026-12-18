@@ -6,11 +6,16 @@ ships as **one library and one header**:
 | File | Purpose |
 | --- | --- |
 | `lib/jui.lib` | Static library: windows, controls, layout, JSS styles, text, painter, input, services and the Juicer GPU Engine (JGE, Direct3D 11). |
+| `lib/juid.lib` | The same library, Debug build. |
+| `lib/md/jui.lib`, `lib/md/juid.lib` | Release and Debug builds against the DLL MSVC runtime (`/MD`, `/MDd`). |
+| `lib/cmake/JUI/` | `find_package(JUI)` support and the CMake build helpers. |
+| `bin/jui.dll` | The C API as a DLL with its own runtime, for GCC, Clang and other languages. See [other languages](other-languages.md). |
+| `bin/jui_dll.lib` | MSVC import library for `jui.dll`. |
 | `include/jui.h` | The only public header, for C, C++ and HLSL region shaders. |
 | `doc/jui.md` | This reference. |
 
-The repository is the authoritative source; Juicer consumes it from
-outside its own tree.
+Build it yourself with `scripts/package.ps1`, or download it from the
+project's releases.
 
 ## Use it
 
@@ -20,7 +25,8 @@ outside its own tree.
 
 Link `jui.lib`. With MSVC, `jui.h` also requests the Windows SDK libraries JUI
 needs (`d2d1 d3d11 dxgi dcomp dwrite user32 gdi32 oleacc oleaut32 ole32
-shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme`)
+shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme
+runtimeobject`)
 through `#pragma comment(lib, ...)`. Define `JUI_NO_AUTOLINK` before the
 include to list them yourself. Other toolchains link them explicitly.
 
@@ -29,9 +35,12 @@ cl /std:c++17 /MT /EHsc app.cpp /I <sdk>\include /link /LIBPATH:<sdk>\lib jui.li
 cl /std:c11 /MT app.c /I <sdk>\include /link /LIBPATH:<sdk>\lib jui.lib
 ```
 
-- **Runtime:** the packaged `jui.lib` is a Release x64 build against the
-  static MSVC runtime (`/MT`). An application that uses `/MD` builds JUI from
-  source in its own CMake tree (below), so library and application agree.
+- **Runtime:** `lib/jui.lib` uses the static MSVC runtime (`/MT`) and
+  `lib/md/jui.lib` the DLL runtime (`/MD`). Link the one that matches your
+  application, and the `juid.lib` beside it for Debug builds. With CMake,
+  `find_package(JUI CONFIG REQUIRED)` picks the matching flavor from
+  `CMAKE_MSVC_RUNTIME_LIBRARY`; set `JUI_MSVC_RUNTIME` to `static` or `dll` to
+  override it.
 - **Language:** the C declarations need only `<stddef.h>`, `<stdint.h>` and,
   in C, `<stdbool.h>`. The C++ section (namespaces `jui` and `jui::drawing`)
   is visible to C++17 and newer.
@@ -102,6 +111,9 @@ cmake --install build --config Release --component SDK --prefix <sdk>
 ### Compilers
 
 MSVC (Visual Studio 2022, x64) builds and tests the library and the SDK.
+The packaged libraries are built with the Visual Studio 2022 toolset (v143)
+so they link into Visual Studio 2022 and newer projects. A library built with a
+newer toolset does not link into an older one.
 clang-cl shares MSVC's ABI, runtime and `#pragma comment(lib)` handling and is
 expected to work against the same `jui.lib`, but it has not been verified yet.
 MinGW/GCC and plain clang (GNU ABI) need their own build of the library and

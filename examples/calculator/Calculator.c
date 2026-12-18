@@ -121,26 +121,26 @@ static void equals(void) { operate(0); }
 
 static void keys(void)
 {
-    jui_button("C", clear);
-    jui_button("±", sign);
-    jui_button("←", backspace);
-    jui_button("÷", divide);
-    jui_button("7", seven);
-    jui_button("8", eight);
-    jui_button("9", nine);
-    jui_button("×", multiply);
-    jui_button("4", four);
-    jui_button("5", five);
-    jui_button("6", six);
-    jui_button("−", subtract);
-    jui_button("1", one);
-    jui_button("2", two);
-    jui_button("3", three);
-    jui_button("+", add);
-    jui_button("0", zero);
+    jui_button_callback("C", clear);
+    jui_button_callback("±", sign);
+    jui_button_callback("←", backspace);
+    jui_button_callback("÷", divide);
+    jui_button_callback("7", seven);
+    jui_button_callback("8", eight);
+    jui_button_callback("9", nine);
+    jui_button_callback("×", multiply);
+    jui_button_callback("4", four);
+    jui_button_callback("5", five);
+    jui_button_callback("6", six);
+    jui_button_callback("−", subtract);
+    jui_button_callback("1", one);
+    jui_button_callback("2", two);
+    jui_button_callback("3", three);
+    jui_button_callback("+", add);
+    jui_button_callback("0", zero);
     jui_class("double-key");
-    jui_button(".", decimal);
-    jui_button("=", equals);
+    jui_button_callback(".", decimal);
+    jui_button_callback("=", equals);
     jui_class("equals");
 }
 

@@ -8,5 +8,4 @@ draws.
 The calculator and Preferences samples exercise native controls and layout.
 For desktop visual checks use the native application and record the actual
 DPI and display. Run interaction checks in an isolated profile.
-[JSS styles](stylesheets.md) · [Theme sources](../../Juicer/resources/themes/README.md)
-· [Windows verification](../../Juicer/docs/WINDOWS-DEPLOYMENT-AUDIT.md)
+[JSS styles](stylesheets.md)

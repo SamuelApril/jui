@@ -61,6 +61,7 @@ float2 juiRegionSize(JuiRegionFragment f) { return f.shape.xy * 2; }
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "uxtheme.lib")
+#pragma comment(lib, "runtimeobject.lib")
 #endif
 
 #ifdef __cplusplus
@@ -864,37 +865,86 @@ enum {
     JUI_PLATFORM_ERROR = 3
 };
 
-/* Open a resizable window with a title-bar label and a screen function. */
+/* Optional trailing arguments: C++ callers may leave them out; C callers get
+   the same through the shorthand macros at the end of this header. */
+#ifdef __cplusplus
+#define JUI_OPTIONAL(value) = value
+#else
+#define JUI_OPTIONAL(value)
+#endif
+
+/* ---- Windows ----------------------------------------------------------------
+   The simplest program is a loop. Each pass declares what the window shows;
+   jui_window sleeps until something happens (a click, a key, a resize) and
+   returns false once the window is closed:
+
+     int count = 0;
+     while (jui_window("Counter")) {
+         jui_textf("Count: %d", count);
+         if (jui_button("Add one")) count++;
+     }
+
+   The first call opens the window. Code before the loop runs once (setup),
+   code after it runs once the window is closed (cleanup). The title can
+   change on any pass. Idle windows use no CPU. */
+bool jui_window(const char *title);
+/* Why the last window closed or failed to open: JUI_OK after a normal close,
+   JUI_GPU_UNAVAILABLE when no Direct3D 11 device exists (also printed). */
+int jui_window_status(void);
+
+/* Callback style, for applications that keep the screen in a function:
+   jui_run calls screen whenever the window needs a new declaration. */
 int jui_run(const char *title, JuiView screen);
 int jui_run_with_state(const char *title, JuiView screen, void *state);
 
-/* Call these in the screen or a group's contents function. JUI copies
-   UTF-8 labels. Ordinary items stack from top to bottom. */
+/* ---- Content ----------------------------------------------------------------
+   Call these inside the loop (or the screen function). Items stack from top
+   to bottom. Labels are UTF-8 and copied. Every item takes an optional class
+   list for JSS, written right on the item: jui_button("Save", "primary").
+   The class word "disabled" also disables the control. */
 /* A heading inside the window. */
-void jui_title(const char *text);
+void jui_title(const char *text, const char *classes JUI_OPTIONAL(NULL));
 /* A plain text label. */
-void jui_text(const char *text);
+void jui_text(const char *text, const char *classes JUI_OPTIONAL(NULL));
+/* Text formatted like printf: jui_textf("%d of %d done", done, total). */
+void jui_textf(const char *format, ...);
+/* Format a label for any control, like sprintf into a buffer JUI keeps until
+   the next pass: jui_button(jui_format("Delete %d items", n)). */
+const char *jui_format(const char *format, ...);
 /* One line of read-only monospace text, such as a source excerpt. It does not
    wrap; the parent's clip bounds a long line. */
-void jui_code(const char *text);
+void jui_code(const char *text, const char *classes JUI_OPTIONAL(NULL));
 /* A read-only display panel with large, right-aligned text. */
-void jui_value(const char *text);
-/* A button that calls on_click on mouse or keyboard activation. NULL disables it. */
-void jui_button(const char *label, JuiClick on_click);
+void jui_value(const char *text, const char *classes JUI_OPTIONAL(NULL));
+/* A button. Returns true on the pass after it was clicked (mouse, keyboard or
+   assistive technology):  if (jui_button("Save")) save(); */
+bool jui_button(const char *label, const char *classes JUI_OPTIONAL(NULL));
+/* Callback style: a button that calls on_click when used. NULL disables it.
+   C++ can also write jui_button(label, on_click). */
+void jui_button_callback(const char *label, JuiClick on_click);
 /* A primary action and an independently actionable menu chevron. Both names
    are exposed to assistive technology. Pass NULL to disable either action. */
 void jui_split_button(const char *label, JuiClick primary, const char *menu_name, JuiClick menu);
 /* A checkbox that updates the supplied bool on activation. Keep that variable
    alive while the control is shown. NULL displays a disabled checkbox. */
-void jui_checkbox(const char *label, bool *checked);
+bool jui_checkbox(const char *label, bool *checked, const char *classes JUI_OPTIONAL(NULL));
+/* (Returns true on the pass after the user toggled it.) */
 /* Edit a NUL-terminated, single-line UTF-8 buffer. The caller retains the
    buffer. Capacity includes the terminator and is capped at 64 KiB + 1. */
 #define JUI_INPUT_MAX_BYTES 65536u
-void jui_input(const char *placeholder, char *text, size_t capacity);
+/* Returns true on the pass after the user edited it. In C, pass a char array
+   and leave out the capacity: jui_input("Name", name). */
+bool jui_input(const char *placeholder, char *text, size_t capacity, const char *classes JUI_OPTIONAL(NULL));
+/* True right after Enter was pressed in the field declared just before:
+     jui_input("New task", task);
+     if (jui_submitted()) add(task); */
+bool jui_submitted(void);
+/* A password field: masked, no copy or cut, hidden from accessibility. */
+bool jui_password(const char *placeholder, char *text, size_t capacity, const char *classes JUI_OPTIONAL(NULL));
 /* Single-line secret entry. The view stores and paints mask characters, the
    field blocks clipboard copy and cut, and accessibility cannot read its
    value. The caller owns and is responsible for clearing the UTF-8 buffer. */
-void jui_input_secret(const char *placeholder, char *text, size_t capacity);
+void jui_input_secret(const char *placeholder, char *text, size_t capacity); /* Older name of jui_password. */
 /* Edit a NUL-terminated, multi-line UTF-8 buffer: lines end with '\n'. Enter
    inserts a line break, Up/Down move between lines, Home/End go to the line's
    ends (Ctrl: the text's), paste keeps lines ("\r\n" becomes '\n') and the
@@ -903,11 +953,14 @@ void jui_input_secret(const char *placeholder, char *text, size_t capacity);
    Capacity includes the terminator and is capped at 64 KiB + 1. JSS element
    selector: text_area. jui_on_change reports edits; jui_on_submit does not
    apply. */
-void jui_text_area(const char *label, char *text, size_t capacity);
+bool jui_text_area(const char *label, char *text, size_t capacity, const char *classes JUI_OPTIONAL(NULL));
 /* A bounded, non-editable dropdown. Labels are copied, count is 1..256;
    selected is a caller-owned index or JUI_NO_SELECTION (shows the label as a
    placeholder) and must remain live while displayed. */
-void jui_choice(const char *label, const char *const *options, uint32_t count, uint32_t *selected);
+/* Returns true on the pass after the user picked an option. In C, pass the
+   options array and leave out the count: jui_choice("Size", sizes, &size). */
+bool jui_choice(const char *label, const char *const *options, uint32_t count, uint32_t *selected,
+                const char *classes JUI_OPTIONAL(NULL));
 enum { JUI_TAB_DISABLED = 1, JUI_TAB_CLOSABLE = 2, JUI_TABS_OVERFLOW = 1, JUI_TABS_COMPACT = 2 };
 typedef struct JuiTabItem { const char *label; uint32_t flags; } JuiTabItem;
 typedef void (*JuiTabClose)(void *state, uint32_t tab);
@@ -929,8 +982,8 @@ typedef struct JuiTabsOptions {
    jui_on_change handles selection. A close callback can remove the tab on
    redeclaration. Middle-click also closes a closable item. With overflow
    enabled a menu exposes tabs outside the strip. Compact strips are 28 dp. */
-void jui_tabs(const char *label, const JuiTabItem *items, uint32_t count,
-              uint32_t *selected, const JuiTabsOptions *options);
+bool jui_tabs(const char *label, const JuiTabItem *items, uint32_t count,
+              uint32_t *selected, const JuiTabsOptions *options JUI_OPTIONAL(NULL));
 /* Run a function after a checkbox, input or choice changes. */
 void jui_on_change(JuiClick changed);
 /* Run a field action on Enter while this input has focus. */
@@ -1143,6 +1196,53 @@ void jui_slot_extent(float extent, float minimum, float reserve);
 /* Apply the same main-axis sizing rule to the preceding jui_container,
    so a fixed region can contain more than one child. */
 void jui_container_extent(float extent, float minimum, float reserve);
+/* ---- Groups ------------------------------------------------------------------
+   Braces show where a group starts and ends:
+
+     jui_row("toolbar") {
+         jui_button("Save", "primary");
+         jui_button("Cancel");
+     }
+
+   jui_row, jui_column, jui_grid, jui_stack, jui_scroll and jui_section are
+   shorthands (end of this header) over these paired calls, which any
+   language can call directly. Close each with jui_end. */
+void jui_row_begin(const char *classes);
+void jui_column_begin(const char *classes);
+void jui_grid_begin(uint32_t columns, const char *classes);
+void jui_stack_begin(const char *classes); /* Children layered in one box, later on top. */
+void jui_scroll_begin(const char *classes);
+void jui_section_begin(const char *title, const char *classes);
+
+/* ---- Drawing on the GPU -------------------------------------------------------
+   A drawing area of a fixed size in dp. Shapes are placed from its top left
+   corner and redrawn by the GPU only when they change:
+
+     jui_draw(200, 120) {
+         jui_round_rect(0, 0, 200, 120, 16, jui_rgb(24, 24, 32));
+         jui_circle(100, 60, 30, jui_rgb(47, 111, 237));
+         jui_line(10, 110, 190, 20, 3, JUI_WHITE);
+     }
+
+   Colors are 0xRRGGBBAA; jui_rgb and jui_rgba build them. Corners, circles
+   and edges are antialiased by the shader. For your own shaders, textures and
+   3D, see JuiCanvas and JuiPainter below. */
+void jui_draw_begin(float width, float height, const char *classes);
+void jui_draw_end(void);
+void jui_rect(float x, float y, float width, float height, uint32_t color);
+void jui_round_rect(float x, float y, float width, float height, float radius, uint32_t color);
+void jui_circle(float center_x, float center_y, float radius, uint32_t color);
+void jui_ring(float center_x, float center_y, float radius, float thickness, uint32_t color);
+void jui_outline(float x, float y, float width, float height, float radius, float thickness, uint32_t color);
+/* A vertical gradient from top to bottom color. */
+void jui_gradient(float x, float y, float width, float height, float radius, uint32_t top, uint32_t bottom);
+void jui_line(float x1, float y1, float x2, float y2, float thickness, uint32_t color);
+#define jui_rgba(r, g, b, a) ((uint32_t)(r) << 24 | (uint32_t)(g) << 16 | (uint32_t)(b) << 8 | (uint32_t)(a))
+#define jui_rgb(r, g, b) jui_rgba(r, g, b, 255)
+#define JUI_WHITE 0xffffffffu
+#define JUI_BLACK 0x000000ffu
+
+/* Callback style groups (C++ can call these as jui_section(title, fn) and so on). */
 /* Put the contents below an optional heading. */
 void jui_section(const char *title, JuiView contents);
 /* Put the contents side by side. */
@@ -1187,11 +1287,26 @@ void jui_background(const char *color);
 /* Set a control's text or a section's heading color. NULL restores the default. */
 void jui_text_color(const char *color);
 
-/* JSS is optional. Declare one UTF-8 file path at screen scope; relative paths
-   are resolved against the process working directory when the watcher starts.
-   Loading/parsing happens on a worker. Invalid edits keep the last valid sheet.
-   Omit the call (or pass NULL) to stop watching and restore programmatic styles. */
+/* ---- Stylesheets (JSS) -------------------------------------------------------
+   Like <link rel="stylesheet"> in HTML: name a .jss file and ship it next to
+   your program. Call it anywhere, as often as you like:
+
+     jui_stylesheet("app.jss");            // whole app
+     if (page == SETTINGS) {
+         jui_stylesheet("settings.jss");   // only while Settings is shown
+         ...
+     }
+
+   Sheets apply in the order they are declared (later rules win) and stay on
+   only while their line runs. Inside a .jss file, @import "other.jss"; pulls
+   in another file, relative to the importing file. Program paths are looked
+   up next to the program, then in its parent folders (handy while the program
+   sits in build/), then in the current folder. Files load before the window
+   first appears, and saving one updates the running app. A mistake prints
+   "file.jss:12:5: message" and keeps the last good look. */
 void jui_stylesheet(const char *path);
+/* Inline JSS, like a <style> tag: jui_style("button { radius: 12dp; }"). */
+void jui_style(const char *source);
 /* Space-separated ASCII identifiers, up to eight classes, for the preceding
    item. Replaces its class list. IDs select styles; they are not reconciliation
    keys. Explicit property calls take precedence over every JSS rule. */
@@ -3577,5 +3692,112 @@ private:
 } // namespace fonts
 } // namespace jui
 #endif
+
+/* ---- Shorthands ---------------------------------------------------------------
+   Macros and overloads that keep everyday code short. They compile to the
+   calls above and cost nothing at run time. Define JUI_NO_SHORTHANDS before
+   including jui.h to keep only the plain functions. */
+#ifndef JUI_NO_SHORTHANDS
+#define JUI__JOIN2(a, b) a##b
+#define JUI__JOIN(a, b) JUI__JOIN2(a, b)
+#define JUI__GROUP JUI__JOIN(jui__group_, __LINE__)
+static inline int jui__close(void) { jui_end(); return 0; }
+static inline int jui__draw_close(void) { jui_draw_end(); return 0; }
+
+#ifdef __cplusplus
+/* C++: optional classes come from default arguments; the callback forms used
+   by existing code stay available as overloads. */
+#include <cstddef>
+inline void jui_button(const char *label, JuiClick on_click) { jui_button_callback(label, on_click); }
+inline void jui_button(const char *label, std::nullptr_t) { jui_button_callback(label, nullptr); }
+template <size_t N> inline bool jui_input(const char *placeholder, char (&text)[N], const char *classes = nullptr) {
+    return jui_input(placeholder, text, N, classes);
+}
+template <size_t N> inline bool jui_password(const char *placeholder, char (&text)[N], const char *classes = nullptr) {
+    return jui_password(placeholder, text, N, classes);
+}
+template <size_t N> inline bool jui_text_area(const char *label, char (&text)[N], const char *classes = nullptr) {
+    return jui_text_area(label, text, N, classes);
+}
+template <size_t N> inline bool jui_choice(const char *label, const char *const (&options)[N], uint32_t *selected,
+                                           const char *classes = nullptr) {
+    return jui_choice(label, options, uint32_t(N), selected, classes);
+}
+inline int jui__row(const char *classes = nullptr) { jui_row_begin(classes); return 1; }
+inline int jui__row(JuiView contents) { jui_row(contents); return 0; }
+inline int jui__column(const char *classes = nullptr) { jui_column_begin(classes); return 1; }
+inline int jui__column(JuiView contents) { jui_column(contents); return 0; }
+inline int jui__grid(uint32_t columns, const char *classes = nullptr) { jui_grid_begin(columns, classes); return 1; }
+inline int jui__grid(uint32_t columns, JuiView contents) { jui_grid(columns, contents); return 0; }
+inline int jui__stack(const char *classes = nullptr) { jui_stack_begin(classes); return 1; }
+inline int jui__scroll(const char *classes = nullptr) { jui_scroll_begin(classes); return 1; }
+inline int jui__scroll(JuiView contents) { jui_scroll(contents); return 0; }
+inline int jui__section(const char *title, const char *classes = nullptr) { jui_section_begin(title, classes); return 1; }
+inline int jui__section(const char *title, JuiView contents) { jui_section(title, contents); return 0; }
+inline int jui__draw(float width, float height, const char *classes = nullptr) { jui_draw_begin(width, height, classes); return 1; }
+#ifndef JUI_BUILDING /* The library defines the functions these macros share names with. */
+/* A callback argument runs the old callback group and skips the braces. */
+#define jui_row(...) for (int JUI__GROUP = jui__row(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_column(...) for (int JUI__GROUP = jui__column(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_grid(...) for (int JUI__GROUP = jui__grid(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_stack(...) for (int JUI__GROUP = jui__stack(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_scroll(...) for (int JUI__GROUP = jui__scroll(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_section(...) for (int JUI__GROUP = jui__section(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_draw(...) for (int JUI__GROUP = jui__draw(__VA_ARGS__); JUI__GROUP; JUI__GROUP = jui__draw_close())
+#endif
+#elif !defined(JUI_BUILDING)
+/* C: macros supply the optional class list and the size of char arrays.
+   Needs C11 or newer (MSVC: /std:c11). */
+#if defined(_MSC_VER) && !defined(__clang__) && (!defined(_MSVC_TRADITIONAL) || _MSVC_TRADITIONAL)
+#error "JUI: compile C with /std:c11 (or newer) so jui.h can use C11 and __VA_OPT__. In CMake: set C_STANDARD 11."
+#endif
+#define JUI__FIRST(a, ...) a
+#define JUI__OPT(...) JUI__FIRST(__VA_ARGS__ __VA_OPT__(,) NULL, ~)
+#define JUI__CLASSES(...) JUI__FIRST(__VA_ARGS__ __VA_OPT__(,) (const char *)0, ~)
+/* The callback style also compiles in C: jui_button("Save", save) and
+   jui_row(contents) pick the older functions when given a function. */
+static inline bool jui__button_click(const char *label, JuiClick click) { jui_button_callback(label, click); return false; }
+static inline bool jui__button_off(const char *label, const void *none) { (void)none; jui_button_callback(label, (JuiClick)0); return false; }
+static inline bool jui__button_classes(const char *label, const char *classes) { return (jui_button)(label, classes); }
+#define JUI__BUTTON(label, arg) \
+    _Generic((arg), JuiClick: jui__button_click, void *: jui__button_off, default: jui__button_classes)(label, arg)
+static inline int jui__row_fn(JuiView contents) { (jui_row)(contents); return 0; }
+static inline int jui__row_open(const char *classes) { jui_row_begin(classes); return 1; }
+static inline int jui__column_fn(JuiView contents) { (jui_column)(contents); return 0; }
+static inline int jui__column_open(const char *classes) { jui_column_begin(classes); return 1; }
+static inline int jui__scroll_fn(JuiView contents) { (jui_scroll)(contents); return 0; }
+static inline int jui__scroll_open(const char *classes) { jui_scroll_begin(classes); return 1; }
+#define JUI__OPEN(name, arg) _Generic((arg), JuiView: jui__##name##_fn, default: jui__##name##_open)(arg)
+static inline int jui__grid_fn(uint32_t columns, JuiView contents) { (jui_grid)(columns, contents); return 0; }
+static inline int jui__grid_open(uint32_t columns, const char *classes) { jui_grid_begin(columns, classes); return 1; }
+static inline int jui__section_fn(const char *title, JuiView contents) { (jui_section)(title, contents); return 0; }
+static inline int jui__section_open(const char *title, const char *classes) { jui_section_begin(title, classes); return 1; }
+#define JUI__OPEN2(name, first, arg) _Generic((arg), JuiView: jui__##name##_fn, default: jui__##name##_open)(first, arg)
+#define jui_title(text, ...) jui_title(text, JUI__OPT(__VA_ARGS__))
+#define jui_text(text, ...) jui_text(text, JUI__OPT(__VA_ARGS__))
+#define jui_code(text, ...) jui_code(text, JUI__OPT(__VA_ARGS__))
+#define jui_value(text, ...) jui_value(text, JUI__OPT(__VA_ARGS__))
+#define jui_button(label, ...) JUI__BUTTON(label, JUI__CLASSES(__VA_ARGS__))
+#define jui_checkbox(label, checked, ...) jui_checkbox(label, checked, JUI__OPT(__VA_ARGS__))
+/* text must be a char array; use jui_input_n for a pointer and a capacity. */
+#define jui_input(placeholder, text, ...) jui_input(placeholder, text, sizeof(text), JUI__OPT(__VA_ARGS__))
+#define jui_input_n(placeholder, text, capacity, ...) (jui_input)(placeholder, text, capacity, JUI__OPT(__VA_ARGS__))
+#define jui_password(placeholder, text, ...) jui_password(placeholder, text, sizeof(text), JUI__OPT(__VA_ARGS__))
+#define jui_text_area(label, text, ...) jui_text_area(label, text, sizeof(text), JUI__OPT(__VA_ARGS__))
+/* options must be an array of strings; use jui_choice_n for a pointer and a count. */
+#define jui_choice(label, options, selected, ...) \
+    jui_choice(label, options, (uint32_t)(sizeof(options) / sizeof((options)[0])), selected, JUI__OPT(__VA_ARGS__))
+#define jui_choice_n(label, options, count, selected, ...) (jui_choice)(label, options, count, selected, JUI__OPT(__VA_ARGS__))
+#define jui_tabs(label, items, count, selected, ...) jui_tabs(label, items, count, selected, JUI__OPT(__VA_ARGS__))
+#define jui_row(...) for (int JUI__GROUP = JUI__OPEN(row, JUI__CLASSES(__VA_ARGS__)); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_column(...) for (int JUI__GROUP = JUI__OPEN(column, JUI__CLASSES(__VA_ARGS__)); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_grid(columns, ...) for (int JUI__GROUP = JUI__OPEN2(grid, columns, JUI__CLASSES(__VA_ARGS__)); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_stack(...) for (int JUI__GROUP = (jui_stack_begin(JUI__OPT(__VA_ARGS__)), 1); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_scroll(...) for (int JUI__GROUP = JUI__OPEN(scroll, JUI__CLASSES(__VA_ARGS__)); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_section(title, ...) for (int JUI__GROUP = JUI__OPEN2(section, title, JUI__CLASSES(__VA_ARGS__)); JUI__GROUP; JUI__GROUP = jui__close())
+#define jui_draw(width, height, ...) \
+    for (int JUI__GROUP = (jui_draw_begin(width, height, JUI__OPT(__VA_ARGS__)), 1); JUI__GROUP; JUI__GROUP = jui__draw_close())
+#endif
+#endif /* JUI_NO_SHORTHANDS */
 #endif /* JUI_SHADER */
 #endif /* JUI_H */

@@ -1,4 +1,5 @@
 #include "Window.h"
+#include <cstdio>
 #include "frames/FramePerf.h"
 #include "frames/GeometryFrame.h"
 #include "backends/d3d11/FrameWait.h"
@@ -242,8 +243,9 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
                 return JUI_PLATFORM_ERROR;
             const auto dpi = topOwner ? GetDpiForWindow(topOwner) : GetDpiForSystem();
             const auto size = view.opening.width ? view.opening : preferred;
-            rectangle.right = pixels(std::max(180.f, size.width), dpi);
-            rectangle.bottom = pixels(std::max(120.f, size.height), dpi);
+            // A fitted window opens at least 320 x 160 dp so short screens and titles have room.
+            rectangle.right = pixels(std::max(view.opening.width ? 180.f : 320.f, size.width), dpi);
+            rectangle.bottom = pixels(std::max(view.opening.width ? 120.f : 160.f, size.height), dpi);
             if (!AdjustWindowRectExForDpi(&rectangle, style, FALSE, flags, dpi))
                 return JUI_PLATFORM_ERROR;
             rectangle.right = std::min(rectangle.right - rectangle.left, bounds.rcWork.right - bounds.rcWork.left);
@@ -281,7 +283,7 @@ int JuiWindow::open(const wchar_t *title, const JgeRect *region) noexcept {
         if (liquid)
             ownerCapture = jui::OwnerCapture::start(topOwner, hwnd, captureWake, graphics->device);
         resize();
-        syncStyles();
+        startStyleWatch();
         applyRootFill();
         if (status == JUI_OK) {
             ShowWindow(handle, parent ? SW_SHOWNA : SW_SHOWNORMAL);
@@ -312,13 +314,24 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
         dividerGesture(index, false);
     }
     inCallback = true;
-    const bool described = jui::describe(next, screen, state);
+    bool described;
+    {
+        CallbackWindow context(handle); // jui_close works while the screen is declared.
+        described = jui::describe(next, screen, state);
+        // A control that reported its use (jui_button returning true) let the
+        // application change its state during that pass: declare once more so
+        // the frame shows the result. Bounded against screens that never settle.
+        for (int pass = 0; described && jui::takeActivationReport() && pass < 4; ++pass)
+            described = jui::describe(next, screen, state);
+        jui::takeActivationReport();
+    }
     inCallback = false;
     if (!described)
         return JUI_INVALID_VIEW;
     try {
         // Publish the candidate only after validating its text. A changed
         // callback binding or identical declaration requires no new frame.
+        syncStyles(next.stylesheet); // Loads declared sheets before the first frame is measured.
         prepareStyles(next);
         const auto change = jui::difference(view, next);
         if (change == jui::Change::layout) {
@@ -386,7 +399,6 @@ int JuiWindow::refresh(bool *redrawn, bool geometryChanged) noexcept {
             accessibilityEvent(EVENT_OBJECT_REORDER);
         if (previousFocused != focused && keyboardFocus)
             focusChanged();
-        syncStyles();
         return JUI_OK;
     } catch (...) {
         return JUI_PLATFORM_ERROR;
@@ -448,6 +460,7 @@ void JuiWindow::action(jui::Index index) noexcept {
     const bool resizeDivider = view.nodes[index].kind == jui::Kind::divider;
     inCallback = true;
     CallbackWindow context(handle);
+    jui::noteActivation(index);
     const bool invoked = jui::activate(view.nodes[index], state);
     inCallback = false;
     if (invoked && handle) {
@@ -490,6 +503,7 @@ void JuiWindow::closeTab(jui::Index index, uint32_t tab) noexcept {
 }
 void JuiWindow::editChanged(JuiClick callback, uintptr_t tag, bool valueChanged) noexcept {
     CallbackWindow context(handle);
+    if (valueChanged) jui::noteActivation(focused);
     inCallback = true;
     jui::invoke(callback, state, tag);
     inCallback = false;
@@ -1174,6 +1188,101 @@ int jui_run_with_stylesheet(const char *title, JuiView screen, void *state, JuiS
         return JUI_PLATFORM_ERROR;
     }
 }
+
+namespace {
+// jui_window: the application's own loop is the screen. The window and its
+// message loop run on a fiber of the calling thread; every pass of the
+// caller's loop declares the screen once, and the caller sleeps in
+// jui_window while nothing happens, so an idle window costs no CPU.
+struct WindowLoop {
+    void *caller = nullptr, *ui = nullptr;
+    bool converted = false, running = false, closed = false;
+    std::wstring title, pendingTitle;
+    JuiWindow *window = nullptr;
+    int status = JUI_OK;
+};
+thread_local WindowLoop windowLoop;
+
+void loopScreen() {
+    auto &loop = windowLoop;
+    SwitchToFiber(loop.caller); // The caller declares the screen and comes back with jui_window.
+    if (loop.window && loop.window->handle && loop.pendingTitle != loop.title) {
+        loop.title = loop.pendingTitle;
+        SetWindowTextW(loop.window->handle, loop.title.c_str());
+    }
+}
+
+void report(int status) {
+    const char *reason = status == JUI_GPU_UNAVAILABLE ? "no Direct3D 11 graphics device is available" :
+        status == JUI_INVALID_VIEW ? "the screen declaration is invalid" : "the platform reported an error";
+    char line[160];
+    std::snprintf(line, sizeof line, "JUI: the window could not open: %s (status %d).\n", reason, status);
+    OutputDebugStringA(line);
+    std::fputs(line, stderr);
+}
+
+void __stdcall loopMain(void *) {
+    auto &loop = windowLoop;
+    int status = JUI_PLATFORM_ERROR;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    try {
+        JuiWindow window;
+        window.screen = loopScreen;
+        window.ownsLoop = true;
+        loop.window = &window;
+        status = window.open(loop.title.c_str());
+        if (status == JUI_OK) {
+            MSG message{};
+            int received;
+            while ((received = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            status = received < 0 ? JUI_PLATFORM_ERROR : int(message.wParam);
+        } else {
+            report(status);
+        }
+        window.ownsLoop = false;
+        loop.window = nullptr;
+    } catch (...) {
+        loop.window = nullptr;
+    }
+    loop.status = status;
+    loop.closed = true;
+    SwitchToFiber(loop.caller);
+}
+}
+
+bool jui_window(const char *title) {
+    auto &loop = windowLoop;
+    std::wstring wide;
+    if (!toWide(title ? title : "", wide) && title) wide.clear();
+    if (!loop.running) {
+        loop = WindowLoop{};
+        loop.converted = !IsThreadAFiber();
+        loop.caller = loop.converted ? ConvertThreadToFiber(nullptr) : GetCurrentFiber();
+        if (!loop.caller) return false;
+        loop.title = loop.pendingTitle = wide;
+        loop.ui = CreateFiberEx(256 * 1024, 16 * 1024 * 1024, FIBER_FLAG_FLOAT_SWITCH, loopMain, nullptr);
+        if (!loop.ui) {
+            if (loop.converted) ConvertFiberToThread();
+            return false;
+        }
+        loop.running = true;
+    } else {
+        loop.pendingTitle = wide;
+    }
+    SwitchToFiber(loop.ui);
+    if (!loop.closed) return true;
+    // The window closed: release the fiber so a later jui_window opens a new one.
+    DeleteFiber(loop.ui);
+    if (loop.converted) ConvertFiberToThread();
+    loop.ui = nullptr;
+    loop.running = false;
+    return false;
+}
+
+int jui_window_status(void) { return windowLoop.status; }
 
 int jui_run_with_state(const char *title, JuiView screen, void *state) {
     return jui_run_with_stylesheet(title, screen, state, nullptr);

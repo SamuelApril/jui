@@ -1,0 +1,23 @@
+# Write a .def file that exports every C function of jui.lib (jui_*, jge_*)
+# from jui.dll. Run by the JuicerNativeUIShared target:
+#   cmake -DLINKER=<link.exe> -DLIBRARY=<jui.lib> -DOUTPUT=<jui.def> -P JuiDllExports.cmake
+execute_process(COMMAND "${LINKER}" /dump /linkermember:1 "${LIBRARY}"
+                OUTPUT_VARIABLE listing RESULT_VARIABLE failed)
+if(failed)
+    message(FATAL_ERROR "Cannot list the symbols of ${LIBRARY}")
+endif()
+string(REGEX MATCHALL "[ \t]j(ui|ge)_[A-Za-z0-9_]+\r?\n" found "${listing}")
+set(names "")
+foreach(item IN LISTS found)
+    string(STRIP "${item}" item)
+    list(APPEND names "${item}")
+endforeach()
+list(REMOVE_DUPLICATES names)
+list(SORT names)
+list(LENGTH names count)
+if(count LESS 100)
+    message(FATAL_ERROR "Only ${count} JUI functions found in ${LIBRARY}")
+endif()
+list(JOIN names "\n    " body)
+file(WRITE "${OUTPUT}.tmp" "LIBRARY jui\nEXPORTS\n    ${body}\n")
+file(COPY_FILE "${OUTPUT}.tmp" "${OUTPUT}" ONLY_IF_DIFFERENT)

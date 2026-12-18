@@ -77,45 +77,87 @@ int JuiWindow::publishStyles(JuiStylesheet *sheet) noexcept {
     } catch (...) { return JUI_PLATFORM_ERROR; }
 }
 
-void JuiWindow::syncStyles() noexcept {
-    if (!handle) return;
-    if (view.stylesheet.empty()) {
-        if (styles && !styles->path.empty()) {
-            styles->watch.reset();
-            styles->path.clear();
-            publishStyles(nullptr);
-        }
-        return;
-    }
+void JuiWindow::syncStyles(const std::string &key) noexcept {
     try {
-        if (!styles) styles = std::make_unique<jui::WindowStyles>();
-        if (styles->path == view.stylesheet) {
-            receiveStyles(); // Also drain updates deferred by a nested callback loop.
+        if (!styles) {
+            if (key.empty()) return;
+            styles = std::make_unique<jui::WindowStyles>();
+        }
+        const bool changed = styles->key != key;
+        if (!changed && !styles->stale) return;
+        styles->stale = false;
+        styles->key = key;
+        if (key.empty()) {
+            // The screen stopped declaring stylesheets: back to the default look.
+            styles->watch.reset();
+            styles->files.clear();
+            styles->source.clear();
+            styles->lastError.clear();
+            styles->info.diagnostic = {};
+            useStyles(nullptr);
             return;
         }
-        styles->watch.reset();
-        styles->path = view.stylesheet;
-        styles->watch = std::make_unique<jui::StyleWatch>();
-        if (!styles->watch->open(handle, styles->path)) {
-            styles->watch.reset();
-            std::snprintf(styles->info.diagnostic.message, sizeof(styles->info.diagnostic.message), "Cannot start JSS file watcher");
+        jui::ComposedStyles composed;
+        jui::composeStyles(key, composed);
+        std::string error = composed.error;
+        if (composed.source != styles->source || !styles->sheet) {
+            JuiStylesheet *sheet = nullptr;
+            JuiStyleDiagnostic diagnostic{};
+            if (jui_stylesheet_parse(composed.source.data(), composed.source.size(), &sheet, &diagnostic) == JUI_OK) {
+                useStyles(sheet);
+                jui_stylesheet_release(sheet);
+                styles->source = std::move(composed.source);
+            } else if (error.empty()) {
+                error = jui::describeStyleError(composed, diagnostic); // The last good look stays.
+            }
         }
-    } catch (...) {
-        if (styles) std::snprintf(styles->info.diagnostic.message, sizeof(styles->info.diagnostic.message), "JSS watcher allocation failed");
+        styles->info.diagnostic = {};
+        if (!error.empty()) {
+            std::snprintf(styles->info.diagnostic.message, sizeof(styles->info.diagnostic.message), "%s", error.c_str());
+            if (error != styles->lastError) {
+                const auto line = "JUI: " + error + "\n";
+                OutputDebugStringA(line.c_str());
+                std::fputs(line.c_str(), stderr);
+            }
+        }
+        styles->lastError = error;
+        if (composed.files != styles->files || !styles->watch) {
+            styles->files = std::move(composed.files);
+            startStyleWatch();
+        }
+    } catch (...) { /* The current look stays if memory runs out. */ }
+}
+
+void JuiWindow::useStyles(JuiStylesheet *sheet) noexcept {
+    if (handle && status == JUI_OK) {
+        // publishStyles re-lays out the visible view in `next`; keep the
+        // declaration the caller is about to publish.
+        jui::Tree declared;
+        declared.swap(next);
+        publishStyles(sheet);
+        next.swap(declared);
+        return;
     }
+    jui::retain(sheet);
+    jui_stylesheet_release(styles->sheet);
+    styles->sheet = sheet;
+    scene->theme(sheet);
+}
+
+void JuiWindow::startStyleWatch() noexcept {
+    if (!styles) return;
+    styles->watch.reset();
+    if (!handle || styles->files.empty()) return;
+    try {
+        auto watch = std::make_unique<jui::StyleWatch>();
+        if (watch->open(handle, styles->files)) styles->watch = std::move(watch);
+    } catch (...) {}
 }
 
 void JuiWindow::receiveStyles() noexcept {
-    if (inCallback || !styles || !styles->watch) return;
-    JuiStylesheet *sheet = nullptr;
-    JuiStyleDiagnostic error{};
-    if (!styles->watch->take(sheet, error)) return;
-    if (sheet) {
-        if (publishStyles(sheet) != JUI_OK)
-            std::snprintf(error.message, sizeof(error.message), "Cannot publish JSS generation");
-        jui_stylesheet_release(sheet);
-    }
-    styles->info.diagnostic = error;
+    if (!styles) return;
+    styles->stale = true; // Re-read on the next declaration.
+    if (!inCallback) refresh();
 }
 
 void JuiWindow::interactStyles() noexcept {

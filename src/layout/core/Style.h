@@ -91,15 +91,16 @@ struct StyleValues : LayoutStyle, PaintStyle {
 // them as :root tokens (--window, --surface, --field, --text, --muted,
 // --disabled, --border, --focus, --accent); jui_theme supplies the base.
 struct Palette {
-    Color window = 0x111214ff;
-    Color button = 0x25282dff;
-    Color value = 0x1b1d21ff;
-    Color text = 0xd9dce2ff;
-    Color sectionText = 0xa5aab5ff;
-    Color disabledText = 0x737b88ff;
-    Color border = 0x363a42ff;
-    Color focus = 0x8ab4e0ff;
-    Color accent = 0x31547aff;   // Selected buttons and text selection.
+    // A neutral dark theme with one clear accent.
+    Color window = 0x18181bff;
+    Color button = 0x2c2c32ff;
+    Color value = 0x111113ff;     // Fields sit slightly below the window.
+    Color text = 0xededf0ff;
+    Color sectionText = 0xa1a1aaff;
+    Color disabledText = 0x5c5c66ff;
+    Color border = 0x3a3a42ff;
+    Color focus = 0x60a5faff;
+    Color accent = 0x2f6fedff;    // "primary" buttons, selected items and text selection.
 };
 
 bool operator==(const Palette &a, const Palette &b) noexcept;

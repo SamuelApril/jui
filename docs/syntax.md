@@ -46,21 +46,21 @@ int main(void)
 
 ```css
 .preferences {
-    _padding: 12dp;
-    _gap: 10dp;
+    padding: 12dp;
+    gap: 10dp;
 }
 
 .actions {
-    _layout: row;
-    _align: end;
-    _gap: 6dp;
+    layout: row;
+    align: end;
+    gap: 6dp;
 }
 ```
 
 `jui_container("actions")` opens a group with the `actions` JSS class. The
 following declarations go inside it until `jui_end()` closes it. Indentation
 makes the nesting easy to read. Use `jui_container(NULL)` for a group with
-default styling. A container defaults to a column. Changing `_layout` in JSS
+default styling. A container defaults to a column. Changing `layout` in JSS
 changes the arrangement of the same children.
 
 ## Everyday calls
@@ -99,9 +99,9 @@ jui_end();
 ```
 
 ```css
-.workbench { _layout: row; _fill: true; }
-.navigation { _width: 52dp; }
-.page { _fill: true; }
+.workbench { layout: row; fill: true; }
+.navigation { width: 52dp; }
+.page { fill: true; }
 ```
 
 The workbench fills the window's available content height. Inside the row,

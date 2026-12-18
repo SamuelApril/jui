@@ -1,8 +1,13 @@
 cmake_minimum_required(VERSION 3.24)
+# Honor CMAKE_MSVC_DEBUG_INFORMATION_FORMAT so the Debug archive carries its
+# own debug info (/Z7) instead of a separate compiler PDB.
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
 set(jui_standalone OFF)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(jui_standalone ON)
-    project(JuicerNativeUI LANGUAGES C CXX)
+    project(JuicerNativeUI VERSION 0.1.0 LANGUAGES C CXX)
     include(CTest)
     # Preserve the standalone executable locations when examples are grouped.
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -10,6 +15,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         # The example can run from a single EXE with the Windows SDK DLLs.
         set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
             CACHE STRING "MSVC runtime for the standalone build")
+        set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
     endif()
 endif()
 
@@ -18,7 +24,9 @@ endif()
 # The whole framework ships as one archive, jui.lib, and one header, jui.h.
 add_library(JuicerNativeUI STATIC)
 add_library(JUI::NativeUI ALIAS JuicerNativeUI)
-set_target_properties(JuicerNativeUI PROPERTIES OUTPUT_NAME jui)
+# C callers need C11 (for _Generic and __VA_OPT__ in the jui.h shorthands).
+target_compile_features(JuicerNativeUI INTERFACE c_std_11)
+set_target_properties(JuicerNativeUI PROPERTIES OUTPUT_NAME jui DEBUG_POSTFIX d)
 # CMake consumers get the asset/stylesheet embedding helpers with the target.
 include("${CMAKE_CURRENT_LIST_DIR}/EmbedFiles.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/EmbedStylesheet.cmake")
@@ -151,7 +159,7 @@ target_sources(JuicerNativeUI PRIVATE
     platform/windows/shell/ShellPaint.cpp
     platform/windows/shell/ShellArtwork.cpp
     platform/windows/shell/ShellAccessibility.cpp)
-target_compile_definitions(JuicerNativeUI PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+target_compile_definitions(JuicerNativeUI PRIVATE JUI_BUILDING WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 target_link_libraries(JuicerNativeUI PRIVATE d2d1 d3d11 dxgi runtimeobject dwrite user32 gdi32 oleacc oleaut32 ole32 shell32 uuid imm32 dwmapi windowscodecs shlwapi comctl32 advapi32 uxtheme)
 set(shape_includes "${CMAKE_CURRENT_SOURCE_DIR}/src/render/TextCoverage.hlsli;${CMAKE_CURRENT_SOURCE_DIR}/src/render/Shapes.hlsli")
 jge_dxbc_header(JuicerNativeUI src/render/Painter.hlsl JuiPainter_vs jui_painter_vs vs_4_0 vertexMain "${shape_includes}")
@@ -246,13 +254,53 @@ if(BUILD_TESTING)
     set_target_properties(JuicerJuiStyleSample PROPERTIES AUTOMOC OFF)
 endif()
 
-# SDK package: exactly one library, one header and one reference document.
+# jui.dll: the C API for GCC, Clang, other languages and dynamic linking.
+# It carries its own runtime (when built with /MT) and only plain C exports.
+option(JUI_BUILD_DLL "Build jui.dll with the C API" ${jui_standalone})
+if(JUI_BUILD_DLL AND MSVC)
+    set(jui_def "${CMAKE_CURRENT_BINARY_DIR}/jui-$<CONFIG>.def")
+    add_custom_command(OUTPUT "${jui_def}"
+        COMMAND "${CMAKE_COMMAND}" "-DLINKER=${CMAKE_LINKER}" "-DLIBRARY=$<TARGET_FILE:JuicerNativeUI>"
+                "-DOUTPUT=${jui_def}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/JuiDllExports.cmake"
+        DEPENDS JuicerNativeUI "${CMAKE_CURRENT_SOURCE_DIR}/cmake/JuiDllExports.cmake"
+        COMMENT "Listing the C functions jui.dll exports" VERBATIM)
+    add_library(JuicerNativeUIShared SHARED cmake/JuiDll.c "${jui_def}")
+    target_link_libraries(JuicerNativeUIShared PRIVATE JuicerNativeUI)
+    target_link_options(JuicerNativeUIShared PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:JuicerNativeUI>")
+    # jui.dll beside jui_dll.lib (its import library), so jui.lib stays the static library.
+    set_target_properties(JuicerNativeUIShared PROPERTIES OUTPUT_NAME jui ARCHIVE_OUTPUT_NAME jui_dll DEBUG_POSTFIX d)
+endif()
+
+# SDK package: one library, one header, one reference document, and a CMake
+# package so consumers can call find_package(JUI).
 #   cmake --install <build> --config Release --component SDK --prefix <dir>
-# produces <dir>/lib/jui.lib, <dir>/include/jui.h and <dir>/doc/jui.md.
+# produces <dir>/lib/jui.lib (juid.lib for Debug), <dir>/include/jui.h,
+# <dir>/doc/jui.md and <dir>/lib/cmake/JUI. JUI_SDK_LIBDIR places the archive
+# elsewhere, e.g. lib/md for the DLL-runtime flavor (scripts/package.ps1).
 # A parent project that builds JUI from source does not install the SDK.
 option(JUI_INSTALL_SDK "Install jui.lib, jui.h and jui.md" ${jui_standalone})
+set(JUI_SDK_LIBDIR "lib" CACHE STRING "SDK directory for jui.lib")
 if(JUI_INSTALL_SDK)
-    install(TARGETS JuicerNativeUI ARCHIVE DESTINATION lib COMPONENT SDK)
+    include(CMakePackageConfigHelpers)
+    install(TARGETS JuicerNativeUI ARCHIVE DESTINATION "${JUI_SDK_LIBDIR}" COMPONENT SDK)
+    # One jui.dll for every compiler: the static-runtime Release build.
+    option(JUI_SDK_DLL "Install jui.dll and its import library with the SDK" ON)
+    if(JUI_SDK_DLL AND TARGET JuicerNativeUIShared)
+        install(TARGETS JuicerNativeUIShared CONFIGURATIONS Release
+                RUNTIME DESTINATION bin ARCHIVE DESTINATION bin COMPONENT SDK)
+    endif()
     install(FILES include/jui.h DESTINATION include COMPONENT SDK)
     install(FILES docs/sdk.md DESTINATION doc RENAME jui.md COMPONENT SDK)
+    install(FILES LICENSE DESTINATION . COMPONENT SDK)
+    install(FILES src/render/licenses/Microsoft-Terminal-MIT.txt DESTINATION licenses COMPONENT SDK)
+    configure_file(cmake/JUIConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/JUIConfig.cmake" @ONLY)
+    write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/JUIConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/JUIConfig.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/JUIConfigVersion.cmake"
+        EmbedFiles.cmake
+        EmbedStylesheet.cmake
+        "Juicer GPU Engine/cmake/Dxbc.cmake"
+        DESTINATION lib/cmake/JUI COMPONENT SDK)
 endif()

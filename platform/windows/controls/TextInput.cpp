@@ -237,6 +237,7 @@ bool JuiWindow::editInput(const JuiInputEvent &event) noexcept {
     if (word == VK_RETURN && node->submit && !event.modifiers) {
         if (!(event.data.key.flags & JUI_KEY_REPEAT) && !inputState.composing) {
             // Submit without changing the field or sending a value-change event.
+            jui::noteSubmit(focused);
             editChanged(node->submit, node->tag, false);
         }
         return true;

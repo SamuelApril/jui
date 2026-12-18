@@ -1,47 +1,35 @@
-# Juicer Smart Ignore
-# Environment secrets
-/.env
-/.env.*
-!/.env.example
-!/.env.sample
-!/.env.template
-!/.env.*.example
-!/.env.*.sample
-!/.env.*.template
-# CMake generated files
-/CMakeFiles/
-# CMake local state
-/CMakeCache.txt
-# CMake local state
-/cmake_install.cmake
-# CMake local state
-/CMakeUserPresets.json
-# CMake build directory
+# Build output
 /build/
-# Juicer local state
-/.juicer/build/
-/.juicer/cache/
-/.juicer/run/
-/.juicer/sessions/
-/.juicer/pencil/
-/.juicer/editor/
-# CMake generated files
-/examples/CMakeFiles/
-# CMake local state
-/examples/CMakeCache.txt
-# CMake local state
-/examples/cmake_install.cmake
-# CMake local state
-/examples/CMakeUserPresets.json
-# CMake build directory
-/examples/build/
-# CMake generated files
-/Juicer\ GPU\ Engine/CMakeFiles/
-# CMake local state
-/Juicer\ GPU\ Engine/CMakeCache.txt
-# CMake local state
-/Juicer\ GPU\ Engine/cmake_install.cmake
-# CMake local state
-/Juicer\ GPU\ Engine/CMakeUserPresets.json
-# CMake build directory
-/Juicer\ GPU\ Engine/build/
+/build-*/
+/out/
+/dist/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+CMakeUserPresets.json
+Testing/
+
+# IDE and editor state
+.vs/
+.vscode/
+.idea/
+.juicer/
+*.user
+*.suo
+
+# Compiler artifacts
+*.obj
+*.pdb
+*.ilk
+*.lib
+*.exe
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Test captures
+*.bmp

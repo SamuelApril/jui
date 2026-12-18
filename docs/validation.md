@@ -13,5 +13,5 @@ and the native application fixture appropriate to the view.
   superseding request.
 
 Run timing checks separately from compilation and packaging. Record which
-part of the path was timed. [Performance verification](../../Juicer/docs/performance/README.md)
-· [JSS checks](stylesheets-validation.md)
+part of the path was timed.
+[JSS checks](stylesheets-validation.md)

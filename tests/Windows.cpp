@@ -162,7 +162,7 @@ int checkStyles(Host &host) {
     SendMessageW(child, WM_MOUSELEAVE, 0, 0);
     settle(child);
     CHECK(state.checked && state.changes == 1 && frame.read(child));
-    CHECK(frame.rgb(checkX, checkY) == 0x8ab4e0);
+    CHECK(frame.rgb(checkX, checkY) == 0x60a5fa);
     SendMessageW(child, WM_KEYDOWN, VK_SPACE, 0);
     SendMessageW(child, WM_KEYUP, VK_SPACE, 0);
     CHECK(!state.checked && state.changes == 2);
@@ -232,7 +232,7 @@ int checkForm(Host &host) {
     Capture pixels;
     CHECK(pixels.read(window));
     const auto scale = host.view->scale;
-    CHECK(pixels.rgb(unsigned((last->clip.x + 8) * scale), unsigned((last->clip.y + 10) * scale)) == 0x25282d);
+    CHECK(pixels.rgb(unsigned((last->clip.x + 8) * scale), unsigned((last->clip.y + 10) * scale)) == 0x2c2c32);
     jui_win32_destroy(host.view);
     host.view = nullptr;
     return 0;
@@ -283,15 +283,15 @@ int main(int argc, char **argv) {
     // Record the first composed frame now so a later failure still leaves a
     // capture for text and color review; the final frame replaces it.
     if (argc > 1) CHECK(initial.save(argv[1]));
-    CHECK(initial.rgb(3, 3) == 0x111214);
+    CHECK(initial.rgb(3, 3) == 0x18181b);
     const auto seven = control(*host.view, "7");
     const unsigned cx = unsigned((seven.x + 7) * host.view->scale);
     const unsigned cy = unsigned((seven.y + 8) * host.view->scale);
-    CHECK(initial.rgb(cx, cy) == 0x25282d);
+    CHECK(initial.rgb(cx, cy) == 0x2c2c32);
     CHECK(JuiTest::hover(*host.view, int(cx), int(cy)));
     settle(child);
     CHECK(frame.read(child));
-    CHECK(frame.rgb(cx, cy) == 0x32353a);
+    CHECK(frame.rgb(cx, cy) == 0x39393f);
 
     // Hover leaves the value untouched. A click outside its original
     // button cancels the operation. Tab moves to the next enabled control.
@@ -348,7 +348,7 @@ int main(int argc, char **argv) {
     SetWindowPos(host.hwnd, nullptr, 0, 0, int(350 * scale), int(310 * scale), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     CHECK(jui_win32_fit(host.view) == JUI_OK);
     settle(child);
-    CHECK(frame.read(child) && frame.width == uint32_t(350 * scale) && frame.rgb(3, 3) == 0x111214);
+    CHECK(frame.read(child) && frame.width == uint32_t(350 * scale) && frame.rgb(3, 3) == 0x18181b);
     // Exercise the same DPI message handler at 150%, independent of the
     // desktop's physical monitor configuration.
     constexpr int highDpi = 144;
@@ -359,7 +359,7 @@ int main(int argc, char **argv) {
     settle(child);
     const auto scaled = control(*host.view, "7");
     CHECK(frame.read(child) && frame.width == uint32_t(MulDiv(JUI_CALCULATOR_WIDTH, highDpi, 96)));
-    CHECK(frame.rgb(unsigned((scaled.x + 7) * 1.5f), unsigned((scaled.y + 8) * 1.5f)) == 0x25282d);
+    CHECK(frame.rgb(unsigned((scaled.x + 7) * 1.5f), unsigned((scaled.y + 8) * 1.5f)) == 0x2c2c32);
     click(child, coordinate(*host.view, "7"));
     CHECK(std::strcmp(calc.display, "7") == 0);
     const auto styleResult = checkStyles(host);

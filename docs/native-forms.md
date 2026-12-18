@@ -71,7 +71,6 @@ certificate. Windows reported that its root certificate was untrusted.
 This pass measured neither mixed-DPI behavior nor typing latency or memory
 under sustained workloads.
 
-[Project settings](../../Juicer/docs/development/build-configurations.md) · [Diagnostics](../../Juicer/docs/services/diagnostics.md)
 
 An icon-only text label carries its accessible name without acting like a
 button. Modeless forms can anchor to the focused control or virtual row

@@ -380,7 +380,7 @@ Set `JuiListRow::icon` and `icon_bytes` to borrow SVG markup within
 coverage mask at the rendered size. A nonzero `icon_rgba` sets the tint.
 Zero uses the SVG's average painted color, suited to single-color icons.
 Decorative icons leave the accessible row name unchanged.
-[Limits, keyboard actions, accessibility and native modality](ignore-review.md).
+[Limits, keyboard actions, accessibility and native modality](juicer/ignore-review.md).
 
 ### Menu lists
 

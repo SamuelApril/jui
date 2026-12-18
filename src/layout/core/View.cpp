@@ -3,6 +3,8 @@
 #include <jui.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -20,6 +22,20 @@ struct Build {
 thread_local Build *builder = nullptr;
 thread_local void *userState = nullptr;
 thread_local uintptr_t eventTag = 0;
+// The item the user just used, noted by the window before it declares the
+// screen again. A control at that place reports it once by returning true.
+thread_local Index activatedItem = none, submittedItem = none;
+thread_local bool activationReported = false;
+// Returning controls need a click target to be interactive; using them only
+// notes the item (above).
+void pressed() {}
+
+bool report(Index at) noexcept {
+    if (at == none || at != activatedItem) return false;
+    activatedItem = none;
+    activationReported = true;
+    return true;
+}
 
 class Scope {
     Build *previousBuild = builder;
@@ -151,6 +167,7 @@ void Tree::swap(Tree &other) noexcept {
     dividers.swap(other.dividers);
     scrubs.swap(other.scrubs);
     slots.swap(other.slots);
+    shapes.swap(other.shapes);
     containerExtents.swap(other.containerExtents);
     splits.swap(other.splits);
     models.swap(other.models);
@@ -179,6 +196,7 @@ bool describe(Tree &next, JuiView view, void *state) noexcept {
         next.dividers.clear();
         next.scrubs.clear();
         next.slots.clear();
+        next.shapes.clear();
         next.containerExtents.clear();
         next.splits.clear();
         next.models.clear();
@@ -201,6 +219,7 @@ bool describe(Tree &next, JuiView view, void *state) noexcept {
         Build build{next};
         Scope scope(&build, state);
         view();
+        activatedItem = submittedItem = none; // Consumed by this pass or not claimed.
         uint64_t virtualItems = 0;
         if (build.valid) for (const auto &node : next.nodes) {
             if (hasVirtualChildren(node.kind)) virtualItems += listAccessibleCount(next, node);
@@ -211,6 +230,12 @@ bool describe(Tree &next, JuiView view, void *state) noexcept {
     }
 }
 
+static bool sameShapes(const Tree &next, const Node &a, const Tree &current, const Node &b) {
+    const auto &x = next.slots[a.capacity], &y = current.slots[b.capacity];
+    return x.shapeCount == y.shapeCount &&
+           std::equal(next.shapes.begin() + x.shapeFirst, next.shapes.begin() + x.shapeFirst + x.shapeCount,
+                      current.shapes.begin() + y.shapeFirst);
+}
 Change difference(const Tree &current, const Tree &next) noexcept {
     if (next.nodes.size() != current.nodes.size() || next.text != current.text ||
         next.padding != current.padding || next.containerExtents != current.containerExtents)
@@ -277,6 +302,7 @@ Change difference(const Tree &current, const Tree &next) noexcept {
             (a.kind == Kind::button && a.options != b.options) ||
             (a.iconLength != b.iconLength || a.iconOnly != b.iconOnly) ||
             (a.kind == Kind::container && a.capacity != b.capacity) ||
+            (a.kind == Kind::slot && !sameShapes(next, a, current, b)) ||
             Tree::longInput(a) != Tree::longInput(b) || a.multiline != b.multiline ||
             (!longInput && ((!isList(a.kind) && a.kind != Kind::tabs && a.value != b.value) ||
                             a.valueLength != b.valueLength)) ||
@@ -286,7 +312,7 @@ Change difference(const Tree &current, const Tree &next) noexcept {
         if (a.background != b.background || a.textColor != b.textColor ||
             a.hasBackground != b.hasBackground || a.hasTextColor != b.hasTextColor ||
             a.stateBackground != b.stateBackground || a.secret != b.secret || !samePaint(a, b) ||
-            a.checked != b.checked || a.selected != b.selected || a.interactive() != b.interactive() ||
+            a.checked != b.checked || a.selected != b.selected || a.tone != b.tone || a.interactive() != b.interactive() ||
             (a.iconLength && next.iconOf(a) != current.iconOf(b)))
             change = Change::paint;
     }
@@ -422,6 +448,10 @@ Index dividerTarget(const Tree &tree, Index index) noexcept {
     return none;
 }
 
+void noteActivation(Index item) noexcept { activatedItem = item; }
+void noteSubmit(Index input) noexcept { submittedItem = input; }
+bool takeActivationReport() noexcept { return std::exchange(activationReported, false); }
+
 bool activate(const Node &node, void *state) noexcept {
     if (!node.interactive() || node.kind == Kind::input)
         return false;
@@ -434,21 +464,31 @@ bool activate(const Node &node, void *state) noexcept {
 }
 
 using namespace jui;
-void jui_title(const char *text) { append(Kind::title, text); }
-void jui_text(const char *text) { append(Kind::text, text); }
-void jui_code(const char *text) { append(Kind::code, text); }
-void jui_value(const char *text) { append(Kind::value, text); }
-void jui_button(const char *label, JuiClick on_click) { append(Kind::button, label, on_click); }
+static void styleName(const char *name, bool classes);
+// The optional trailing class list of every control.
+static void classesOf(Index at, const char *classes) {
+    if (at != none && classes && *classes) styleName(classes, true);
+}
+void jui_title(const char *text, const char *classes) { classesOf(append(Kind::title, text), classes); }
+void jui_text(const char *text, const char *classes) { classesOf(append(Kind::text, text), classes); }
+void jui_code(const char *text, const char *classes) { classesOf(append(Kind::code, text), classes); }
+void jui_value(const char *text, const char *classes) { classesOf(append(Kind::value, text), classes); }
+bool jui_button(const char *label, const char *classes) {
+    const auto at = append(Kind::button, label, pressed);
+    classesOf(at, classes);
+    return report(at);
+}
+void jui_button_callback(const char *label, JuiClick on_click) { append(Kind::button, label, on_click); }
 void jui_split_button(const char *label, JuiClick primary, const char *menuName, JuiClick menu) {
     jui_container(nullptr);
     if (!builder || !builder->valid) return;
     auto &row = builder->tree.nodes[builder->parent];
     row.flow = Flow::row;
     row.explicitStyle |= layoutProperty;
-    jui_button(label, primary);
+    jui_button_callback(label, primary);
     jui_fill();
     jui_enabled(primary != nullptr);
-    jui_button(menuName, menu);
+    jui_button_callback(menuName, menu);
     // Keep the full name for accessibility. Layout and paint use the chevron.
     if (auto *node = last()) node->options = Node::menuChevron;
     jui_width(28.f);
@@ -457,22 +497,25 @@ void jui_split_button(const char *label, JuiClick primary, const char *menuName,
     jui_end();
     jui_gap(1.f);
 }
-void jui_checkbox(const char *label, bool *checked) {
-    if (const auto index = append(Kind::checkbox, label); index != none) {
+bool jui_checkbox(const char *label, bool *checked, const char *classes) {
+    const auto index = append(Kind::checkbox, label);
+    if (index != none) {
         auto &node = builder->tree.nodes[index];
         node.binding = checked;
         node.checked = checked && *checked;
+        classesOf(index, classes);
     }
+    return report(index);
 }
-static void declareInput(const char *placeholder, char *text, size_t capacity, bool secret, bool multiline = false) {
+static Index declareInput(const char *placeholder, char *text, size_t capacity, bool secret, bool multiline = false) {
     const auto index = append(Kind::input, placeholder);
     if (index == none)
-        return;
+        return none;
     auto &build = *builder;
     auto &node = build.tree.nodes[index];
     if (!text || !capacity) {
         build.valid = false;
-        return;
+        return none;
     }
     size_t length = 0;
     const size_t supported = std::min(capacity, size_t(JUI_INPUT_MAX_BYTES) + 1);
@@ -483,7 +526,7 @@ static void declareInput(const char *placeholder, char *text, size_t capacity, b
     const auto budget = extended ? size_t(JUI_INPUT_MAX_BYTES) + maxNodes : maxText;
     if (length == supported || length + 1 > budget - values.size()) {
         build.valid = false;
-        return;
+        return none;
     }
     try {
         node.input = text;
@@ -505,16 +548,35 @@ static void declareInput(const char *placeholder, char *text, size_t capacity, b
         }
     } catch (...) {
         build.valid = false;
+        return none;
     }
+    return index;
 }
-void jui_input(const char *placeholder, char *text, size_t capacity) {
-    declareInput(placeholder, text, capacity, false);
+static bool reportInput(Index at, const char *classes) {
+    if (at == none) return false;
+    builder->tree.nodes[at].submit = pressed; // Enter reaches jui_submitted.
+    classesOf(at, classes);
+    return report(at);
+}
+bool jui_input(const char *placeholder, char *text, size_t capacity, const char *classes) {
+    return reportInput(declareInput(placeholder, text, capacity, false), classes);
+}
+bool jui_submitted(void) {
+    if (!builder || builder->previous == none || builder->previous != submittedItem) return false;
+    submittedItem = none;
+    activationReported = true;
+    return true;
+}
+bool jui_password(const char *placeholder, char *text, size_t capacity, const char *classes) {
+    return reportInput(declareInput(placeholder, text, capacity, true), classes);
 }
 void jui_input_secret(const char *placeholder, char *text, size_t capacity) {
     declareInput(placeholder, text, capacity, true);
 }
-void jui_text_area(const char *label, char *text, size_t capacity) {
-    declareInput(label, text, capacity, false, true);
+bool jui_text_area(const char *label, char *text, size_t capacity, const char *classes) {
+    const auto at = declareInput(label, text, capacity, false, true);
+    classesOf(at, classes);
+    return report(at);
 }
 void jui_on_change(JuiClick changed) {
     if (auto *node = last(); node && node->kind == Kind::divider)
@@ -532,15 +594,17 @@ void jui_on_submit(JuiClick submitted) {
         builder->valid = false;
 }
 
-void jui_choice(const char *label, const char *const *options, uint32_t count, uint32_t *selected) {
+bool jui_choice(const char *label, const char *const *options, uint32_t count, uint32_t *selected,
+                const char *classes) {
     const auto index = append(Kind::choice, label);
-    if (index == none) return;
+    if (index == none) return false;
     auto &build = *builder;
     // JUI_NO_SELECTION is a valid state: the control shows its label as a
     // placeholder until the user picks an option (a value no option matches).
     if (!options || !selected || !count || count > 256 || (*selected >= count && *selected != JUI_NO_SELECTION)) {
-        build.valid = false; return;
+        build.valid = false; return false;
     }
+    classesOf(index, classes);
     try {
         auto &node = build.tree.nodes[index];
         node.choice = selected;
@@ -549,11 +613,12 @@ void jui_choice(const char *label, const char *const *options, uint32_t count, u
         // One packed label pool also serves the popup; no per-option objects.
         for (uint32_t i = 0; i < count; ++i) {
             const auto length = options[i] ? strnlen(options[i], maxLabel) : maxLabel;
-            if (length >= maxLabel || build.tree.text.size() + length + 1 > maxText) { build.valid = false; return; }
+            if (length >= maxLabel || build.tree.text.size() + length + 1 > maxText) { build.valid = false; return false; }
             if (i == *selected) { node.value = uint32_t(build.tree.text.size()); node.valueLength = uint32_t(length); }
             build.tree.text.append(options[i], length + 1);
         }
-    } catch (...) { build.valid = false; }
+    } catch (...) { build.valid = false; return false; }
+    return report(index);
 }
 void jui_choice_model(const char *label, const JuiListModel *model, uint32_t *selected) {
     const auto index = append(Kind::choice, label);
@@ -634,17 +699,17 @@ void jui_tree(const char *label, const JuiTreeModel *model, uint32_t *selected, 
     }
 }
 
-void jui_tabs(const char *label, const JuiTabItem *items, uint32_t count,
+bool jui_tabs(const char *label, const JuiTabItem *items, uint32_t count,
               uint32_t *selected, const JuiTabsOptions *options) {
     const auto index = append(Kind::tabs, label);
-    if (index == none) return;
+    if (index == none) return false;
     if (!selected || (count && !items) || count > 256 ||
         (*selected != JUI_NO_SELECTION && *selected >= count) ||
         (options && (options->size < offsetof(JuiTabsOptions, decorations) ||
             options->abi_version != JUI_ABI_VERSION ||
             (options->flags & ~(JUI_TABS_OVERFLOW | JUI_TABS_COMPACT))))) {
         builder->valid = false;
-        return;
+        return false;
     }
     try {
         auto &tree = builder->tree;
@@ -679,7 +744,7 @@ void jui_tabs(const char *label, const JuiTabItem *items, uint32_t count,
             if (length >= maxLabel || tree.text.size() + length + 1 > maxText ||
                 (items[i].flags & ~(JUI_TAB_DISABLED | JUI_TAB_CLOSABLE))) {
                 builder->valid = false;
-                return;
+                return false;
             }
             TabItem tab{uint32_t(tree.text.size()), uint32_t(length), items[i].flags};
             tree.text.append(items[i].label, length + 1);
@@ -690,14 +755,15 @@ void jui_tabs(const char *label, const JuiTabItem *items, uint32_t count,
                     !addText(item.detail, tab.detail, tab.detailBytes) ||
                     !addText(item.state, tab.state, tab.stateBytes)) {
                     builder->valid = false;
-                    return;
+                    return false;
                 }
                 tab.iconRgba = item.icon_rgba;
                 tab.glyphRgba = item.glyph_rgba;
             }
             tree.tabItems.push_back(tab);
         }
-    } catch (...) { builder->valid = false; }
+    } catch (...) { builder->valid = false; return false; }
+    return report(index);
 }
 
 void jui_scrub(JuiScrubChange change, void *state) {
@@ -752,6 +818,68 @@ void jui_slot(void *childWindow, JuiSlotPlace place) {
 static bool validExtent(float extent, float minimum, float reserve) noexcept {
     return dimension(extent, true) && dimension(minimum, true) && dimension(reserve, true) &&
            minimum <= extent;
+}
+
+// ---- jui_draw -----------------------------------------------------------
+thread_local Index openDrawing = none; // The open jui_draw area; shapes go there.
+void jui_draw_begin(float width, float height, const char *classes) {
+    if (!builder || !builder->valid) return;
+    if (!dimension(width) || !dimension(height) || width <= 0 || height <= 0) { builder->valid = false; return; }
+    const auto parentFlow = builder->tree.nodes[builder->parent].flow;
+    jui_slot(nullptr, nullptr);
+    auto *node = last();
+    if (!node || node->kind != Kind::slot) return;
+    node->width = width;
+    node->controlHeight = height;
+    node->explicitStyle |= widthProperty | heightProperty;
+    auto &slot = builder->tree.slots[node->capacity];
+    const float extent = parentFlow == Flow::row ? width : height;
+    slot.size = {extent, extent, 0};
+    slot.shapeFirst = uint32_t(builder->tree.shapes.size());
+    openDrawing = builder->previous;
+    classesOf(openDrawing, classes);
+}
+void jui_draw_end(void) { openDrawing = none; }
+static void shape(float x, float y, float w, float h, float radius, float stroke, uint32_t top, uint32_t bottom) {
+    if (!builder || !builder->valid || openDrawing == none || openDrawing >= builder->tree.nodes.size()) return;
+    if (!(w > 0 && h > 0) || !std::isfinite(x + y + w + h + radius + stroke)) return;
+    try {
+        auto &tree = builder->tree;
+        auto &slot = tree.slots[tree.nodes[openDrawing].capacity];
+        if (slot.shapeCount >= 65536) return;
+        tree.shapes.push_back({x, y, w, h, std::max(0.f, radius), std::max(0.f, stroke), top, bottom});
+        ++slot.shapeCount;
+    } catch (...) { builder->valid = false; }
+}
+void jui_rect(float x, float y, float w, float h, uint32_t color) { shape(x, y, w, h, 0, 0, color, color); }
+void jui_round_rect(float x, float y, float w, float h, float radius, uint32_t color) {
+    shape(x, y, w, h, radius, 0, color, color);
+}
+void jui_circle(float cx, float cy, float r, uint32_t color) { shape(cx - r, cy - r, 2 * r, 2 * r, r, 0, color, color); }
+void jui_ring(float cx, float cy, float r, float width, uint32_t color) {
+    shape(cx - r, cy - r, 2 * r, 2 * r, r, width, color, color);
+}
+void jui_outline(float x, float y, float w, float h, float radius, float width, uint32_t color) {
+    shape(x, y, w, h, radius, width, color, color);
+}
+void jui_gradient(float x, float y, float w, float h, float radius, uint32_t top, uint32_t bottom) {
+    shape(x, y, w, h, radius, 0, top, bottom);
+}
+void jui_line(float x1, float y1, float x2, float y2, float width, uint32_t color) {
+    // Straight lines as a row of round dots: exact for horizontal and
+    // vertical lines, smooth enough for charts and sketches at any angle.
+    const float dx = x2 - x1, dy = y2 - y1, length = std::sqrt(dx * dx + dy * dy);
+    const float half = std::max(.5f, width * .5f);
+    if (dx == 0 || dy == 0) {
+        shape(std::min(x1, x2) - (dx == 0 ? half : 0), std::min(y1, y2) - (dy == 0 ? half : 0),
+              dx == 0 ? 2 * half : std::abs(dx), dy == 0 ? 2 * half : std::abs(dy), half, 0, color, color);
+        return;
+    }
+    const int steps = std::clamp(int(length / std::max(.75f, half * .5f)), 1, 4096);
+    for (int i = 0; i <= steps; ++i) {
+        const float t = float(i) / float(steps);
+        shape(x1 + dx * t - half, y1 + dy * t - half, 2 * half, 2 * half, half, 0, color, color);
+    }
 }
 
 void jui_slot_extent(float extent, float minimum, float reserve) {
@@ -971,6 +1099,23 @@ static void styleName(const char *name, bool classes) {
         pool.append(name ? name : "", length);
         pool.push_back('\0');
         (classes ? node->classes : node->styleId) = offset;
+        // `disabled` in a class list also disables the control, as the HTML
+        // attribute does; JSS still matches it as a class and as :disabled.
+        if (classes) {
+            for (std::string_view rest(name, length); !rest.empty();) {
+                const auto space = rest.find(' ');
+                const auto word = rest.substr(0, space);
+                if (word == "disabled") node->enabled = false;
+                // A few words give the built-in look a meaning without any JSS.
+                else if (word == "primary") node->tone = 1;
+                else if (word == "danger") node->tone = 2;
+                else if (word == "muted") node->tone = 3;
+                else if (word == "success") node->tone = 4;
+                else if (word == "grow") node->fill = true; // Take the free space of its row or column.
+                if (space == std::string_view::npos) break;
+                rest.remove_prefix(space + 1);
+            }
+        }
     } catch (...) { builder->valid = false; }
 }
 
@@ -1022,13 +1167,85 @@ void jui_split_divider(const char *label) {
     } catch (...) { builder->valid = false; }
 }
 
+// Groups opened here close with jui_end, so braces can show their extent:
+//   jui_row("toolbar") { ... }
+static void beginGroup(Kind kind, Flow flow, uint32_t columns, const char *title, const char *classes) {
+    if (!builder || !builder->valid) return;
+    if (builder->depth == maxDepth || columns == 0 || columns > maxColumns) {
+        builder->valid = false;
+        return;
+    }
+    const auto at = append(kind, title);
+    if (at == none) return;
+    auto &node = builder->tree.nodes[at];
+    node.paired = true;
+    if (kind == Kind::container) {
+        node.flow = flow;
+        node.explicitStyle |= layoutProperty;
+        if (flow == Flow::grid) {
+            node.columns = uint8_t(columns);
+            node.explicitStyle |= columnsProperty;
+        }
+    }
+    classesOf(at, classes);
+    builder->parent = at;
+    builder->previous = none;
+    ++builder->depth;
+}
+void jui_row_begin(const char *classes) { beginGroup(Kind::container, Flow::row, 1, nullptr, classes); }
+void jui_column_begin(const char *classes) { beginGroup(Kind::container, Flow::column, 1, nullptr, classes); }
+void jui_grid_begin(uint32_t columns, const char *classes) { beginGroup(Kind::container, Flow::grid, columns, nullptr, classes); }
+void jui_stack_begin(const char *classes) { beginGroup(Kind::container, Flow::stack, 1, nullptr, classes); }
+void jui_scroll_begin(const char *classes) { beginGroup(Kind::scroll, Flow::column, 1, nullptr, classes); }
+void jui_section_begin(const char *title, const char *classes) { beginGroup(Kind::section, Flow::column, 1, title, classes); }
+
+// Printf-style text. jui_format's result lives until the screen is declared
+// again, so it can label any control.
+const char *jui_format(const char *format, ...) {
+    thread_local std::string pool[16];
+    thread_local unsigned next = 0;
+    auto &out = pool[next++ % 16];
+    if (!format) return "";
+    va_list args;
+    va_start(args, format);
+    va_list copy;
+    va_copy(copy, args);
+    const int length = std::vsnprintf(nullptr, 0, format, copy);
+    va_end(copy);
+    if (length < 0) { va_end(args); return ""; }
+    try {
+        out.resize(size_t(length) + 1);
+        std::vsnprintf(out.data(), out.size(), format, args);
+        out.resize(size_t(length));
+    } catch (...) { out.clear(); }
+    va_end(args);
+    return out.c_str();
+}
+void jui_textf(const char *format, ...) {
+    char small[512];
+    va_list args;
+    va_start(args, format);
+    va_list copy;
+    va_copy(copy, args);
+    const int length = format ? std::vsnprintf(small, sizeof small, format, args) : -1;
+    va_end(args);
+    if (length < 0) { va_end(copy); if (builder) builder->valid = false; return; }
+    if (size_t(length) < sizeof small) { va_end(copy); append(Kind::text, small); return; }
+    try {
+        std::string text(size_t(length) + 1, '\0');
+        std::vsnprintf(text.data(), text.size(), format, copy);
+        append(Kind::text, text.c_str());
+    } catch (...) { if (builder) builder->valid = false; }
+    va_end(copy);
+}
+
 void jui_end(void) {
     if (!builder || !builder->valid) return;
     const auto at = builder->parent;
     const auto &node = builder->tree.nodes[at];
     // A paired end can only pop its own container, never the implicit root
     // or a surrounding callback-owned section, scroll, row or grid.
-    if (node.kind != Kind::container) {
+    if (node.kind != Kind::container && !node.paired) {
         builder->valid = false;
         return;
     }
@@ -1100,14 +1317,17 @@ void jui_icon(const char *svg, size_t bytes, uint32_t flags) {
 }
 void jui_class(const char *classes) { styleName(classes, true); }
 void jui_id(const char *id) { styleName(id, false); }
-void jui_stylesheet(const char *path) {
-    if (!builder)
-        return;
-    const auto length = path ? strnlen(path, 4096) : 0;
-    if (builder->depth || length == 4096) {
-        builder->valid = false;
-        return;
-    }
-    try { builder->tree.stylesheet.assign(path ? path : "", length); }
-    catch (...) { builder->valid = false; }
+static void declareStyles(char kind, const char *text, size_t limit) {
+    if (!builder || !text || !*text) return;
+    const auto length = strnlen(text, limit);
+    if (length == limit) { builder->valid = false; return; }
+    try {
+        auto &key = builder->tree.stylesheet;
+        key += kind;
+        key.append(text, length);
+        key += '\0';
+    } catch (...) { builder->valid = false; }
 }
+// Any number, anywhere: they apply in order while their line runs.
+void jui_stylesheet(const char *path) { declareStyles('f', path, 4096); }
+void jui_style(const char *source) { declareStyles('s', source, 262144); }

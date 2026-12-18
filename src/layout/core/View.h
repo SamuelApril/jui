@@ -60,8 +60,10 @@ struct Node : LayoutStyle, PaintStyle {
     uint32_t icon = 0, iconLength = 0; // Button SVG in Tree::icons (jui_icon).
     bool iconOnly = false;
     bool checked = false, selected = false;
+    uint8_t tone = 0; // Built-in look from a class word: 1 primary, 2 danger, 3 muted, 4 success.
     bool enabled = true, secret = false;
     bool multiline = false; // A jui_text_area: an input whose value keeps its line breaks.
+    bool paired = false; // A group opened by a *_begin call and closed by jui_end.
     uintptr_t tag = 0;
     uint32_t scrub = 0; // 1-based index into Tree::scrubs (jui_scrub on a text label).
     uint32_t *choice = nullptr;
@@ -156,6 +158,16 @@ struct Slot {
     void *window;
     JuiSlotPlace place;
     FixedExtent size;
+    uint32_t shapeFirst = 0, shapeCount = 0; // jui_draw: shapes painted in the area.
+};
+// One jui_draw shape, in dp from the drawing's top left corner.
+struct Shape {
+    float x, y, width, height, radius, stroke; // stroke 0 fills; otherwise an inside outline.
+    uint32_t top, bottom;                       // RGBA; different colors make a vertical gradient.
+    bool operator==(const Shape &o) const noexcept {
+        return x == o.x && y == o.y && width == o.width && height == o.height && radius == o.radius &&
+               stroke == o.stroke && top == o.top && bottom == o.bottom;
+    }
 };
 
 struct TreeRows {
@@ -171,6 +183,7 @@ struct Tree {
     std::vector<Divider> dividers; // Allocated only by screens that declare them.
     std::vector<Scrub> scrubs; // Allocated only by screens that declare scrubby labels.
     std::vector<Slot> slots;
+    std::vector<Shape> shapes;
     std::vector<FixedExtent> containerExtents;
     std::vector<SplitGroup> splits; // Container::options is a one-based index.
     std::vector<JuiListModel> models; // Allocated only by virtual-list consumers.
@@ -248,4 +261,10 @@ bool dividerHorizontal(const Tree &, const Node &divider) noexcept; // A bar acr
 Index dividerTarget(const Tree &, Index divider) noexcept;
 Font fontOf(const Node &node) noexcept;
 void invoke(JuiClick callback, void *state, uintptr_t tag = 0) noexcept;
+// Controls that report use by returning true (jui_button and friends): the
+// window notes which item was used before it declares the screen again, and
+// asks for one more declaration after a control reported it.
+void noteActivation(Index item) noexcept;
+bool takeActivationReport() noexcept;
+void noteSubmit(Index input) noexcept; // Enter in a field (jui_submitted).
 }

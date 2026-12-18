@@ -20,46 +20,59 @@ contract; the proposal's broader component catalog remains unimplemented.
 ```c
 #include <jui.h>
 
-static void save(void) { /* Application action. */ }
-static void screen(void) {
-    jui_stylesheet("app.jss");
-    jui_button("Save", save);
-    jui_class("primary");
-    jui_id("save-command");
+int main(void)
+{
+    while (jui_window("Example")) {
+        jui_stylesheet("app.jss");
+        if (jui_button("Save", "primary")) { /* save */ }
+    }
 }
-int main(void) { return jui_run("Example", screen); }
 ```
 
 ```css
-:root { --accent: #31547a; --foreground: #eef4ff; }
+/* app.jss, next to the program */
+@import "theme.jss";
+
 .primary { background: var(--accent); color: var(--foreground); radius: 8dp; }
 .primary:hover { background: #426b96; }
 .primary:pressed { background: #274563; }
-#save-command { width: 120dp; }
 ```
 
-The path is UTF-8, copied at declaration, and resolved against the process working
-directory when watching starts. Prefer an absolute path in a host/preview tool.
-Declare it at screen scope, once per window. Omitting the call or passing NULL on
-a subsequent screen refresh detaches the watcher and restores programmatic values.
-A missing or invalid initial file leaves the normal JUI view usable. The containing
-directory must exist. Changing a file path retains the previous valid sheet until
-the new file parses successfully. Normal Juicer/Settings launches use the bundled
-sheet without a watcher. Standalone programs can pass a parsed handle to
-`jui_run_with_stylesheet(title, screen, state, sheet)` to style the first frame.
-
-Try the supplied C++ example from the repository root:
-
-```powershell
-& .\dist\windows\JUI-Preferences\JuicerJuiPreferences.exe `
-  "$PWD\dist\windows\JUI-Preferences\preferences.jss"
+```css
+/* theme.jss */
+:root { --accent: #31547a; --foreground: #eef4ff; }
 ```
 
-Edit that JSS file while the window is open. The profile draft and checkboxes stay
-alive. The same example is built under `build/jui/Release`; the source stylesheet
-is in `src/frameworks/Juicer Native UI/examples/preferences`. Colors keep the
-existing compact Nocturne layout and focus border; no developer controls are added
-to the application's interface.
+It works like `<link rel="stylesheet">` in HTML:
+
+- **Anywhere, as many as you like.** Call `jui_stylesheet` at the top of the
+  loop, inside a page's `if`, or inside a group. Sheets apply in the order they
+  are declared, so later rules win, and variables from one sheet work in the
+  others.
+- **On while their line runs.** A sheet declared inside your Settings page
+  styles the window only while Settings is shown. Leave the page and it turns
+  off. Style by class (`.settings-row`) rather than by bare element names if a
+  page sheet should not touch the rest of the window.
+- **`@import "file.jss";`** pulls in another file, relative to the importing
+  file. `url("file.jss")` also works. A file imported twice is included once.
+- **Found next to the program.** Relative paths are looked up next to the
+  `.exe`, then in each parent folder (so a program in `build/Release` finds
+  `app.jss` in your project folder), then in the current folder. Absolute
+  paths are used as given.
+- **Loaded before the first frame.** The window opens already styled, at the
+  right size.
+- **Live.** Save any of the files (imports included) and the running app
+  updates. Text you typed, focus and scroll positions stay.
+- **Mistakes don't break the app.** A syntax error is printed as
+  `theme.jss:12:5: message` (to the console and the debugger) and the last good
+  look stays until you fix it. A missing file is reported and skipped.
+- **Inline styles.** `jui_style("button { radius: 12dp; }")` works like a
+  `<style>` tag, for small programs that ship as one `.exe`.
+
+Classes go on the item itself: `jui_button("Save", "primary")`. The older
+`jui_class("primary")` after an item still works. Programs that manage
+stylesheet handles themselves can still pass a parsed sheet to
+`jui_run_with_stylesheet(title, screen, state, sheet)`.
 
 ## Supported language
 
@@ -242,7 +255,7 @@ complete browser-style live C/C++ structural editing are separate future work.
 Virtual `list` controls rebuild visible row geometry for color changes while
 retaining layout; individual virtual rows are not separate selector targets.
 Their label working set remains bounded during scrolling. See the
-[list and native-review contract](ignore-review.md).
+[list and native-review contract](juicer/ignore-review.md).
 
 For unsaved editor text, parse with `jui_stylesheet_parse` on a host worker and
 publish the resulting immutable handle with `jui_win32_set_stylesheet` on the

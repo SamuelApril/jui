@@ -95,11 +95,11 @@ int checkNativeLists(HWND owner) {
         DwmFlush();
         CHECK(image.read(hwnd));
         selection = image.rgb(unsigned((box.x+5)*window.scale),unsigned((box.y+3)*window.scale));
-        if (selection == 0x31547a) break;
+        if (selection == 0x2f6fed) break;
         pump();
         Sleep(10);
     } while (GetTickCount64() < deadline);
-    CHECK(selection == 0x31547a);
+    CHECK(selection == 0x2f6fed);
     BYTE keys[256]{};CHECK(GetKeyboardState(keys));BYTE modified[256];std::memcpy(modified,keys,sizeof(keys));modified[VK_CONTROL]=0x80;
     CHECK(SetKeyboardState(modified));state.closeOnCopy=true;SendMessageW(hwnd,WM_KEYDOWN,'C',0);SetKeyboardState(keys);pump();
     CHECK(state.copies==1 && state.callbackValid && !window.handle && IsWindowEnabled(owner));

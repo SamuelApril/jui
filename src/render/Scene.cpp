@@ -455,7 +455,9 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
                                node.backdrop != Backdrop::none;
         // The built-in border of controls: one device pixel unless JSS sets one.
         const auto controlBorder = [&](Control &control) {
-            control.border = node.borderWidth >= 0 ? fade(node.border, a) : palette.border;
+            // Filled (primary, danger) buttons blend their outline into the fill.
+            const bool filled = kind == Kind::button && (node.tone == 1 || node.tone == 2) && !node.hasBackground;
+            control.border = node.borderWidth >= 0 ? fade(node.border, a) : filled ? control.background : palette.border;
             control.borderWidth = node.borderWidth >= 0 ? node.borderWidth : 1 / scale;
             control.background2 = node.hasGradient ? fade(node.gradient, a) : control.background;
         };
@@ -471,8 +473,19 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
         }
         if (kind == Kind::slot) {
             // The child window covers the area; only a JSS fill shows behind it.
-            if (decorated) background(node.background, 0, node.hasBackground);
+            if (decorated) background(node.background, 10, node.hasBackground);
             controls[i].backgroundFirst = backgroundFirst;
+            const auto &slot = tree.slots[node.capacity];
+            for (uint32_t s = 0; s < slot.shapeCount; ++s) {
+                const auto &d = tree.shapes[slot.shapeFirst + s];
+                Surface look;
+                look.fill = d.stroke > 0 ? 0 : fade(d.top, a);
+                look.fill2 = d.stroke > 0 ? 0 : fade(d.bottom, a);
+                look.gradient = d.top != d.bottom && d.stroke <= 0;
+                look.radius = std::min({d.radius, d.width * .5f, d.height * .5f});
+                if (d.stroke > 0) { look.border = fade(d.top, a); look.borderWidth = d.stroke; }
+                surface({box.x + d.x, box.y + d.y, d.width, d.height}, look);
+            }
             continue;
         }
         if (kind == Kind::divider) {
@@ -492,7 +505,7 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
             continue;
         }
         if (kind == Kind::scroll) {
-            if (decorated) background(node.background, 5, node.hasBackground);
+            if (decorated) background(node.background, 10, node.hasBackground);
             if (node.contentHeight > box.height && box.height > 0) {
                 const auto grip = scrollGrip(node);
                 const auto fraction = node.scroll / (node.contentHeight - box.height);
@@ -503,7 +516,7 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
         }
         if (isGroup(kind)) {
             if (decorated)
-                background(node.background, 5, node.hasBackground);
+                background(node.background, 10, node.hasBackground);
             controls[i].backgroundFirst = backgroundFirst;
             if (kind != Kind::section || !node.length)
                 continue;
@@ -538,16 +551,18 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
         auto color = palette.text;
         float x = box.x, y = box.y;
         if (kind == Kind::button) {
-            const auto fill = node.hasBackground ? node.background : (node.selected ? palette.accent : palette.button);
-            background(fill, 5);
+            const auto fill = node.hasBackground ? node.background : defaultFill(node);
+            const bool filled = node.tone == 1 || node.tone == 2;
+            background(fill, 8);
             if (backgroundFirst != none) {
                 auto &control = controls[i];
-                control = {backgroundFirst, fade(fill, a), palette.border, node.interactive(), node.stateBackground};
+                control = {backgroundFirst, fade(fill, a), filled && !node.hasBackground ? fade(fill, a) : palette.border,
+                           node.interactive(), node.stateBackground};
                 controlBorder(control);
                 shade(i, {});
             }
             // A local color for the label also applies to a disabled button.
-            color = node.interactive() ? palette.text : palette.disabledText;
+            color = labelColor(node);
             float iconWidth = 0;
             if (node.iconLength) {
                 // The icon shares the label's color; a one-color SVG takes it.
@@ -573,13 +588,13 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
             }
         } else if (kind == Kind::checkbox) {
             if (decorated)
-                background(node.background, 4, node.hasBackground);
+                background(node.background, 6, node.hasBackground);
             if (box.width >= checkboxSize + 3) {
                 const Rect indicator{box.x + 2, box.y + (checkboxMinimumHeight - checkboxSize) / 2,
                                      checkboxSize, checkboxSize};
                 const auto fill = fade(node.checked ? palette.focus : palette.value, a);
                 const auto first = Index(vertices.size());
-                rectangle(indicator, fill, 3);
+                rectangle(indicator, fill, 5);
                 if (first != vertices.size()) {
                     controls[i] = {first, fill, node.checked ? palette.focus : palette.border, node.interactive()};
                     controls[i].background2 = fill;
@@ -594,7 +609,7 @@ JgeStatus Scene::arrangeContents(const Tree &tree, uint32_t pixelsWide, uint32_t
             y += (box.height - label->size.height) * .5f;
         } else if (kind == Kind::input || kind == Kind::choice) {
             const auto fill = node.hasBackground ? node.background : palette.value;
-            background(fill, 4);
+            background(fill, 8);
             if (backgroundFirst != none) {
                 auto &control = controls[i];
                 control = {backgroundFirst, fade(fill, a), palette.border, node.interactive(), node.stateBackground};
@@ -721,7 +736,7 @@ bool Scene::repaint(const Tree &tree, const Index *nodes, size_t count) noexcept
         const auto &node = tree.nodes[nodes[n]];
         if (isList(node.kind) || node.kind == Kind::tabs) return false;
         // Shapes, effects, inherited opacity and transitions are rebuilt, not patched.
-        if (richPaint(node) || node.transition || (nodes[n] < alpha.size() && alpha[nodes[n]] < 1)) return false;
+        if (richPaint(node) || node.transition || node.kind == Kind::slot || (nodes[n] < alpha.size() && alpha[nodes[n]] < 1)) return false;
     }
     if (controls.size() != tree.nodes.size()) return false;
     for (size_t n = 0; n < count; ++n) {
@@ -787,7 +802,13 @@ bool Scene::moving() const noexcept {
 
 // Fills JUI gives a control that JSS does not color.
 Color Scene::defaultFill(const Node &node) const noexcept {
-    if (node.kind == Kind::button) return node.selected ? palette.accent : palette.button;
+    if (node.kind == Kind::button) {
+        if (node.tone == 1 || node.tone == 2) {
+            const Color tone = node.tone == 1 ? palette.accent : 0xdc3c3cffu;
+            return node.interactive() ? tone : mixColor(tone, palette.window, .55f);
+        }
+        return node.selected ? palette.accent : palette.button;
+    }
     if (node.kind == Kind::value || node.kind == Kind::input || node.kind == Kind::choice) return palette.value;
     return 0;
 }
@@ -796,7 +817,12 @@ Color Scene::labelColor(const Node &node) const noexcept {
     if (node.hasTextColor) return node.textColor;
     const bool control = node.kind == Kind::button || node.kind == Kind::checkbox ||
                          node.kind == Kind::input || node.kind == Kind::choice;
+    if (node.kind == Kind::button && (node.tone == 1 || node.tone == 2))
+        return node.interactive() ? 0xffffffffu : 0xffffff80u;
     if (control && !node.interactive()) return palette.disabledText;
+    if (node.tone == 3) return palette.sectionText;
+    if (node.tone == 2) return 0xf87171ffu;
+    if (node.tone == 4) return 0x4ade80ffu;
     if (node.kind == Kind::section || ((node.kind == Kind::input || node.kind == Kind::choice) && !node.valueLength))
         return palette.sectionText;
     return palette.text;
@@ -810,15 +836,18 @@ Paint Scene::target(const Node &node) const noexcept {
     if (node.borderWidth >= 0) {
         look.border = node.border;
         look.borderWidth = node.borderWidth;
+    } else if (node.kind == Kind::button && (node.tone == 1 || node.tone == 2)) {
+        look.border = look.fill; // Filled buttons need no outline.
+        look.borderWidth = 0;
     } else if (control) {
         look.border = palette.border;
         look.borderWidth = 1 / scale;
     }
     float radius = 0;
     switch (node.kind) {
-    case Kind::button: case Kind::value: radius = 5; break;
-    case Kind::input: case Kind::choice: case Kind::checkbox: radius = 4; break;
-    default: radius = isGroup(node.kind) ? 5.f : 0.f;
+    case Kind::button: case Kind::value: case Kind::input: case Kind::choice: radius = 8; break;
+    case Kind::checkbox: radius = 6; break;
+    default: radius = isGroup(node.kind) ? 10.f : 0.f;
     }
     look.radius = node.radius >= 0 ? node.radius : radius;
     look.text = labelColor(node);

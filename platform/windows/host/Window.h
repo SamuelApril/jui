@@ -163,7 +163,9 @@ struct JuiWindow {
     int refresh(bool *redrawn=nullptr, bool geometryChanged=false) noexcept;
     void prepareStyles(jui::Tree &tree);
     int publishStyles(JuiStylesheet *sheet) noexcept;
-    void syncStyles() noexcept;
+    void syncStyles(const std::string &key) noexcept;
+    void useStyles(JuiStylesheet *sheet) noexcept;
+    void startStyleWatch() noexcept;
     void receiveStyles() noexcept;
     void interactStyles() noexcept;
     void fit() noexcept;
