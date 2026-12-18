@@ -877,21 +877,20 @@ int checkFixedContainer(HWND owner) {
         CHECK(window.placedSlots.data() == (i % 2 ? secondSlots : firstSlots));
     }
 
-    // Native client geometry and slots update synchronously, while the GPU
-    // target stays at its old size until the next paint. Do not pump messages
-    // between the two resizes.
+    // Each resize is one geometry frame (frames/GeometryFrame.h): client
+    // geometry, slot placement and the GPU target all reach the new size
+    // before SetWindowPos returns, so placement and pixels compose together.
+    // Do not pump messages between the two resizes.
     const auto w = window.width, h = window.height;
-    const auto targetW = window.targetWidth, targetH = window.targetHeight;
-    CHECK(w && h && targetW == w && targetH == h);
+    CHECK(w && h && window.targetWidth == w && window.targetHeight == h);
     constexpr UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w + 12), int(h + 8), flags));
     CHECK(window.status == JUI_OK && window.width == w + 12 && window.height == h + 8);
-    CHECK(window.targetWidth == targetW && window.targetHeight == targetH);
+    CHECK(window.targetWidth == w + 12 && window.targetHeight == h + 8);
     CHECK(SetWindowPos(window.handle, nullptr, 0, 0, int(w + 24), int(h + 16), flags));
     CHECK(window.status == JUI_OK && window.width == w + 24 && window.height == h + 16);
-    CHECK(window.targetWidth == targetW && window.targetHeight == targetH);
+    CHECK(window.targetWidth == w + 24 && window.targetHeight == h + 16);
     CHECK(state.footer.y + state.footer.height == bottom + 16);
-    CHECK(!window.prepared && window.dirty);
     window.paint();
     CHECK(window.status == JUI_OK);
     CHECK(window.targetWidth == window.width && window.targetHeight == window.height);

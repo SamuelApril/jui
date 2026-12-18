@@ -100,7 +100,8 @@ void JuiWindow::syncStyles(const std::string &key) noexcept {
         jui::ComposedStyles composed;
         jui::composeStyles(key, composed);
         std::string error = composed.error;
-        if (composed.source != styles->source || !styles->sheet) {
+        // A missing or unreadable file keeps the last good look, like a parse error.
+        if (error.empty() && (composed.source != styles->source || !styles->sheet)) {
             JuiStylesheet *sheet = nullptr;
             JuiStyleDiagnostic diagnostic{};
             if (jui_stylesheet_parse(composed.source.data(), composed.source.size(), &sheet, &diagnostic) == JUI_OK) {
@@ -142,6 +143,8 @@ void JuiWindow::useStyles(JuiStylesheet *sheet) noexcept {
     jui_stylesheet_release(styles->sheet);
     styles->sheet = sheet;
     scene->theme(sheet);
+    styles->info.diagnostic = {};
+    ++styles->info.generation; // The first frame's sheet is a published generation too.
 }
 
 void JuiWindow::startStyleWatch() noexcept {
@@ -156,8 +159,10 @@ void JuiWindow::startStyleWatch() noexcept {
 
 void JuiWindow::receiveStyles() noexcept {
     if (!styles) return;
-    styles->stale = true; // Re-read on the next declaration.
-    if (!inCallback) refresh();
+    styles->stale = true;
+    // Restyle in place: the application's screen is not declared again. Inside
+    // an application callback the change waits for the next declaration.
+    if (!inCallback) syncStyles(styles->key);
 }
 
 void JuiWindow::interactStyles() noexcept {

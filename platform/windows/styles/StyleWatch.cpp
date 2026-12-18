@@ -35,6 +35,11 @@ std::wstring folderOf(const std::wstring &path) {
 bool absolute(const std::wstring &path) {
     return (path.size() > 1 && path[1] == L':') || (!path.empty() && path[0] == L'\\');
 }
+std::wstring programFolder() {
+    wchar_t module[32768];
+    const auto length = GetModuleFileNameW(nullptr, module, 32768);
+    return length && length < 32768 ? folderOf(std::wstring(module, length)) : std::wstring{};
+}
 // App paths: next to the program, then each parent folder (so a program in
 // build/Debug finds the project's styles), then the current folder.
 std::wstring locate(const std::wstring &path, const std::wstring &relativeTo) {
@@ -43,10 +48,7 @@ std::wstring locate(const std::wstring &path, const std::wstring &relativeTo) {
         const auto candidate = fullPath(relativeTo + L'\\' + path);
         if (isFile(candidate)) return candidate;
     }
-    wchar_t module[32768];
-    const auto length = GetModuleFileNameW(nullptr, module, 32768);
-    if (length && length < 32768) {
-        auto folder = folderOf(std::wstring(module, length));
+    if (auto folder = programFolder(); !folder.empty()) {
         for (int level = 0; level < 8 && !folder.empty(); ++level) {
             const auto candidate = fullPath(folder + L'\\' + path);
             if (isFile(candidate)) return candidate;
@@ -170,7 +172,16 @@ struct Composer {
         const auto found = locate(widen(path), folder);
         if (found.empty())
         {
-            // A missing file is reported but does not stop the other sheets.
+            // A missing file is reported and watched where it would appear,
+            // so creating it later loads it.
+            const auto wide = widen(path);
+            for (const auto &place : {absolute(wide) ? fullPath(wide) : std::wstring{},
+                                      !absolute(wide) && !folder.empty() ? fullPath(folder + L'\\' + wide) : std::wstring{},
+                                      !absolute(wide) && folder.empty() ? fullPath(wide) : std::wstring{},
+                                      !absolute(wide) && folder.empty() && !programFolder().empty()
+                                          ? fullPath(programFolder() + L'\\' + wide) : std::wstring{}})
+                if (!place.empty() && std::find(out.files.begin(), out.files.end(), place) == out.files.end())
+                    out.files.push_back(place);
             if (from == UINT32_MAX) {
                 out.names.push_back(path);
                 fail(uint32_t(out.names.size() - 1), 0,
