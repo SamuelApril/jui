@@ -25,7 +25,9 @@ jobs:
 
   package:
     needs: build
-    runs-on: windows-latest
+    # The SDK is built with the VS 2022 toolset so it links in VS 2022 and
+    # newer; windows-latest no longer ships VS 2022.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
