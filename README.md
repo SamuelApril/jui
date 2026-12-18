@@ -23,6 +23,10 @@ int main(void)
 }
 ```
 
+<p>
+  <img src="docs/images/hello.png" alt="The counter app above, after three clicks" width="322">
+</p>
+
 That is the whole program. Your data lives in normal variables. Each pass of
 the loop says what the window shows; a button returns `true` when it was
 clicked. JUI sleeps while nothing happens (an idle window uses no CPU), keeps
@@ -153,6 +157,13 @@ Each starter is one file you can copy.
 | [python](examples/python/hello.py) | JUI from Python with `ctypes`. |
 | [sdk-consumer](examples/sdk-consumer) | A CMake project with a live-reloaded stylesheet. |
 | [calculator](examples/calculator), [preferences](examples/preferences) | Larger apps in the callback style. |
+
+<p>
+  <img src="docs/images/todo.png" alt="The todo example" width="270">
+  <img src="docs/images/form.png" alt="The form example" width="270">
+  <img src="docs/images/draw.png" alt="The draw example: a GPU bar chart" width="270">
+  <img src="docs/images/tabs.png" alt="The tabs example" width="270">
+</p>
 
 After a source build, run them from `build/Release`, for example
 `build/Release/jui-todo.exe`.
